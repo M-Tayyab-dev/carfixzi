@@ -111,6 +111,16 @@ service cloud.firestore {
       }
     }
 
+    // ---- Outgoing emails (delivered by the "Trigger Email" extension) -----
+    // Only active admins can queue emails; nobody can read or change them from the app.
+    match /mail/{mailId} {
+      allow create: if isAdmin()
+        && request.resource.data.to is string
+        && request.resource.data.message.subject is string
+        && request.resource.data.message.html is string;
+      allow read, update, delete: if false;
+    }
+
     // Everything else is closed.
     match /{document=**} {
       allow read, write: if false;

@@ -1,15 +1,42 @@
 import 'dart:convert';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
-import '../constants/api_endpoints.dart';
 
-/// Sends branded CARFIXZI emails through the backend (`POST /email/send`).
-/// The backend needs an email provider configured (EMAIL_PROVIDER + EMAIL_API_KEY,
-/// or SMTP settings); otherwise it only simulates sending.
+/// Queues branded CARFIXZI emails in the Firestore `mail` collection.
+///
+/// No login token is sent anywhere: Firestore security rules only let active
+/// admins add documents to `mail`, and the Firebase "Trigger Email from
+/// Firestore" extension (firebase/firestore-send-email) delivers them.
 class NotificationEmailService {
   static String _escape(String s) => const HtmlEscape().convert(s);
 
-  /// Returns true when the backend reports the email as sent.
+  static String _template({
+    required String headline,
+    required String greeting,
+    required String bodyHtml,
+    String? infoBox,
+  }) {
+    final info = infoBox == null
+        ? ''
+        : '<div style="margin-top:16px;padding:12px;background:#FFF6E5;border-left:4px solid #E5A93C;'
+            'border-radius:6px">${_escape(infoBox)}</div>';
+    return '<div style="background:#F8F9FA;padding:24px;font-family:Segoe UI,Helvetica,Arial,sans-serif;color:#2D3142">'
+        '<div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden">'
+        '<div style="background:#1B365D;padding:20px 24px;color:#ffffff;font-size:20px;font-weight:800;'
+        'letter-spacing:1px">CARFIXZI</div>'
+        '<div style="padding:24px">'
+        '<h2 style="margin:0 0 12px;color:#1B365D">${_escape(headline)}</h2>'
+        '<p style="margin:0 0 12px">$greeting,</p>'
+        '<div style="line-height:1.6">$bodyHtml</div>'
+        '$info'
+        '</div>'
+        '<div style="padding:16px 24px;font-size:12px;color:#6B7280;border-top:1px solid #EEEEEE">'
+        'CARFIXZI - Verified Automotive Services &amp; Marketplace</div>'
+        '</div></div>';
+  }
+
+  /// Returns true when the email was queued for delivery.
   static Future<bool> send({
     required String toEmail,
     required String subject,
@@ -19,25 +46,18 @@ class NotificationEmailService {
     String? infoBox,
   }) async {
     try {
-      final response = await http
-          .post(
-            Uri.parse('${ApiEndpoints.liveApiUrl}/email/send'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'to_email': toEmail,
-              'subject': subject,
-              'headline': headline,
-              'greeting': greeting,
-              'body_text': bodyHtml,
-              if (infoBox != null) 'info_box': infoBox,
-            }),
-          )
-          .timeout(const Duration(seconds: 20));
-      if (response.statusCode != 200) return false;
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
-      return data['status'] == 'success';
+      await FirebaseFirestore.instance.collection('mail').add({
+        'to': toEmail,
+        'message': {
+          'subject': subject,
+          'html': _template(headline: headline, greeting: greeting, bodyHtml: bodyHtml, infoBox: infoBox),
+        },
+        'createdBy': FirebaseAuth.instance.currentUser?.uid,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      return true;
     } catch (e) {
-      debugPrint('[NotificationEmailService] Email failed: $e');
+      debugPrint('[NotificationEmailService] Could not queue email: $e');
       return false;
     }
   }

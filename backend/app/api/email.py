@@ -25,43 +25,17 @@ class BookingReceiptEmailRequest(BaseModel):
     amount_pkr: str
     date_str: str
 
+# Emails are queued by admins in the Firestore `mail` collection and delivered by
+# the Firebase "Trigger Email" extension. These public endpoints stay closed so
+# nobody can use the backend to send emails to arbitrary addresses.
+_CLOSED = "Email sending is handled by CARFIXZI admins inside the app."
+
+
 @router.post("/send")
 async def send_custom_email(req: SendEmailRequest):
-    html = email_service.get_branded_template(
-        headline=req.headline,
-        greeting=req.greeting,
-        body_text=req.body_text,
-        cta_label=req.cta_label,
-        cta_url=req.cta_url,
-        info_box=req.info_box,
-    )
-    res = await email_service.send_email(
-        to_email=req.to_email,
-        subject=req.subject,
-        html_content=html,
-    )
-    return res
+    raise HTTPException(status_code=403, detail=_CLOSED)
+
 
 @router.post("/send-booking-receipt")
 async def send_booking_receipt(req: BookingReceiptEmailRequest):
-    body = f"""
-    Thank you for choosing <strong>{req.workshop_name}</strong> via CARFIXZI. Your service has been verified and settled.<br/><br/>
-    <strong>Service:</strong> {req.service_title}<br/>
-    <strong>Receipt #:</strong> {req.receipt_number}<br/>
-    <strong>Total Paid:</strong> {req.amount_pkr}<br/>
-    <strong>Date:</strong> {req.date_str}
-    """
-    html = email_service.get_branded_template(
-        headline=f"Receipt #{req.receipt_number}",
-        greeting=f"Dear {req.customer_name}",
-        body_text=body,
-        cta_label="View in CARFIXZI App",
-        cta_url="https://carfixzi.pk/app",
-        info_box="Your service is protected by the CARFIXZI 7-Day / 500 km Service Guarantee.",
-    )
-    res = await email_service.send_email(
-        to_email=req.to_email,
-        subject=f"CARFIXZI Receipt - {req.receipt_number}",
-        html_content=html,
-    )
-    return res
+    raise HTTPException(status_code=403, detail=_CLOSED)

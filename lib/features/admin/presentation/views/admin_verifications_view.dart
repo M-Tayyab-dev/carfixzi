@@ -478,7 +478,7 @@ class _ApplicationReviewPageState extends State<_ApplicationReviewPage> {
       }
       if (!emailed) {
         Get.snackbar('Email Not Sent',
-            'The decision was saved, but the email could not be sent. Check the backend email settings.',
+            'The decision was saved, but the email could not be queued. Please check the Firestore rules.',
             snackPosition: SnackPosition.TOP, duration: const Duration(seconds: 5));
       }
       Get.back();
