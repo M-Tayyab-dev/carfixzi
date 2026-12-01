@@ -111,6 +111,12 @@ service cloud.firestore {
       }
     }
 
+    // ---- Workshop registration form versions ---------------------------
+    match /workshopFormVersions/{versionId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
     // ---- Outgoing emails (delivered by the "Trigger Email" extension) -----
     // Only active admins can queue emails; nobody can read or change them from the app.
     match /mail/{mailId} {

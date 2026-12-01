@@ -61,11 +61,16 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
       _formCtrl = Get.find<FormBuilderController>();
     }
 
+    _init();
+  }
+
+  Future<void> _init() async {
+    await _formCtrl.ready; // Use the live published form
     // Initialize controllers for active fields
     for (var f in _formCtrl.currentVersion.value.activeFields) {
       _controllers[f.fieldId] = TextEditingController();
     }
-    _loadExistingApplication();
+    await _loadExistingApplication();
   }
 
   /// Pre-fills the form when the partner is editing an application they already submitted.
@@ -700,7 +705,8 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
                 ),
                 onPressed: () => _handleMediaUpload(field.fieldId, field.label, field.type),
               ),
-              if (_sampleKindFor(field.type) != null) DocumentSamplePreview(kind: _sampleKindFor(field.type)!),
+              if (field.lockedByPolicy && _sampleKindFor(field.type) != null)
+                DocumentSamplePreview(kind: _sampleKindFor(field.type)!),
             ],
           ],
         ),

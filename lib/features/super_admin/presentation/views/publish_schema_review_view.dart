@@ -249,8 +249,12 @@ class PublishSchemaReviewView extends StatelessWidget {
                         ? null
                         : () async {
                             final uid = Get.find<AuthController>().user?.uid ?? 'super_admin_root';
-                            await controller.publishNewVersion(uid);
-                            Get.back();
+                            try {
+                              await controller.publishNewVersion(uid);
+                              Get.back();
+                            } catch (_) {
+                              // Error already shown by the controller.
+                            }
                           },
                   ),
                 ),

@@ -1,5 +1,7 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import '../../../../core/constants/firestore_paths.dart';
 import '../../domain/entities/form_field_config.dart';
 import '../../domain/entities/workshop_form_version.dart';
 
@@ -15,6 +17,12 @@ class FormBuilderController extends GetxController {
   final RxBool isDraft = false.obs;
   final RxBool isLoading = false.obs;
 
+  /// Completes once the published form has been loaded from Firestore.
+  late final Future<void> ready = _loadPublishedVersion();
+
+  static DocumentReference<Map<String, dynamic>> get _activeDoc =>
+      FirebaseFirestore.instance.collection(FirestorePaths.workshopFormVersions).doc('active');
+
   FormBuilderController() {
     editableFields.assignAll(currentVersion.value.fields);
   }
@@ -24,6 +32,24 @@ class FormBuilderController extends GetxController {
     super.onInit();
     if (editableFields.isEmpty) {
       editableFields.assignAll(currentVersion.value.fields);
+    }
+    ready; // Start loading the live form
+  }
+
+  /// Loads the live registration form so every device uses the same version.
+  /// Falls back to the built-in baseline form when nothing has been published yet.
+  Future<void> _loadPublishedVersion() async {
+    try {
+      final doc = await _activeDoc.get().timeout(const Duration(seconds: 8));
+      final data = doc.data();
+      if (data == null || data['fields'] == null) return;
+      final published = WorkshopFormVersion.fromMap(data);
+      if (published.fields.isEmpty) return;
+      currentVersion.value = published;
+      editableFields.assignAll(published.fields);
+      isDraft.value = false;
+    } catch (e) {
+      debugPrint('[FormBuilder] Using built-in form, could not load published version: $e');
     }
   }
 
@@ -71,12 +97,13 @@ class FormBuilderController extends GetxController {
     _showNotification('Field Added', '"$label" added to registration form draft.');
   }
 
-  /// Update an existing custom field
-  void updateField(FormFieldConfig updatedField) {
+  /// Update an existing field. Only the Super Admin ([asSuperAdmin]) may change
+  /// policy-locked baseline fields.
+  void updateField(FormFieldConfig updatedField, {bool asSuperAdmin = false}) {
     final index = editableFields.indexWhere((f) => f.fieldId == updatedField.fieldId);
     if (index != -1) {
       // Security rule: policy-locked baseline fields cannot alter their required status
-      if (editableFields[index].lockedByPolicy && !updatedField.required) {
+      if (!asSuperAdmin && editableFields[index].lockedByPolicy && !updatedField.required) {
         _showNotification(
           'Policy Locked',
           'Baseline legal verification document requirements cannot be marked optional.',
@@ -91,10 +118,10 @@ class FormBuilderController extends GetxController {
   }
 
   /// Toggle Required/Optional on configurable fields
-  void toggleRequired(String fieldId, bool isRequired) {
+  void toggleRequired(String fieldId, bool isRequired, {bool asSuperAdmin = false}) {
     final index = editableFields.indexWhere((f) => f.fieldId == fieldId);
     if (index != -1) {
-      if (editableFields[index].lockedByPolicy) {
+      if (!asSuperAdmin && editableFields[index].lockedByPolicy) {
         _showNotification(
           'Policy Locked',
           '${editableFields[index].label} is a mandatory baseline requirement.',
@@ -160,12 +187,25 @@ class FormBuilderController extends GetxController {
         publishedBy: publishedByUid,
       );
 
+      // Save so every workshop device loads this version.
+      await _activeDoc.set({
+        ...published.toMap(),
+        'publishedAtServer': FieldValue.serverTimestamp(),
+      });
+      await FirebaseFirestore.instance
+          .collection(FirestorePaths.workshopFormVersions)
+          .doc(newVerId)
+          .set(published.toMap());
+
       currentVersion.value = published;
       isDraft.value = false;
       _showNotification(
         'Version Published',
         'Form Schema $newVerId is now live for all new workshop registrations.',
       );
+    } catch (e) {
+      _showNotification('Publish Failed', 'Could not save the new form: $e', isError: true);
+      rethrow;
     } finally {
       isLoading.value = false;
     }
