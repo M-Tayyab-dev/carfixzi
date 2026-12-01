@@ -11,7 +11,10 @@ enum FormFieldType {
   cnicFront,
   cnicBack,
   taxReturn,
-  addressMap;
+  addressMap,
+  liveSelfie,
+  ntn,
+  iban;
 
   String get label {
     switch (this) {
@@ -39,13 +42,26 @@ enum FormFieldType {
         return 'Current Tax-Year Return';
       case FormFieldType.addressMap:
         return 'Shop Address & Map Pin';
+      case FormFieldType.liveSelfie:
+        return 'Live Profile Photo (Camera)';
+      case FormFieldType.ntn:
+        return 'NTN Number';
+      case FormFieldType.iban:
+        return 'Bank IBAN / Account Number';
     }
   }
 
   bool get isProtectedDocument =>
       this == FormFieldType.cnicFront ||
       this == FormFieldType.cnicBack ||
-      this == FormFieldType.taxReturn;
+      this == FormFieldType.taxReturn ||
+      this == FormFieldType.liveSelfie;
+
+  /// Fields answered by uploading a photo or document instead of typing.
+  bool get isMediaUpload => isProtectedDocument || this == FormFieldType.businessPhoto;
+
+  /// Sensitive typed answers (shown masked to the partner).
+  bool get isSensitiveText => this == FormFieldType.iban;
 }
 
 /// Dynamic Field Definition configured by Admin / Super Admin
@@ -209,6 +225,67 @@ class FormFieldConfig {
           required: true,
           lockedByPolicy: true,
           helpText: 'FBR active taxpayer verification or current tax return acknowledgment',
+        ),
+        const FormFieldConfig(
+          fieldId: 'ntn_number',
+          label: 'Business NTN Number',
+          type: FormFieldType.ntn,
+          order: 8,
+          required: true,
+          lockedByPolicy: true,
+          helpText: 'FBR National Tax Number, e.g. 1234567-8',
+        ),
+        const FormFieldConfig(
+          fieldId: 'owner_live_photo',
+          label: 'Owner Live Photo',
+          type: FormFieldType.liveSelfie,
+          order: 9,
+          required: true,
+          lockedByPolicy: true,
+          helpText: 'Take a live selfie with your phone camera. Gallery photos are not accepted.',
+        ),
+        const FormFieldConfig(
+          fieldId: 'bank_name',
+          label: 'Bank Name',
+          type: FormFieldType.dropdown,
+          order: 10,
+          required: true,
+          lockedByPolicy: true,
+          helpText: 'Bank where your commission settlements will be paid',
+          options: [
+            'Meezan Bank',
+            'HBL - Habib Bank Limited',
+            'UBL - United Bank Limited',
+            'MCB Bank',
+            'Allied Bank',
+            'Bank Alfalah',
+            'National Bank of Pakistan',
+            'Faysal Bank',
+            'Askari Bank',
+            'Bank Al Habib',
+            'Standard Chartered',
+            'JazzCash / Mobilink Microfinance',
+            'Easypaisa / Telenor Microfinance',
+            'Other',
+          ],
+        ),
+        const FormFieldConfig(
+          fieldId: 'bank_account_title',
+          label: 'Bank Account Title',
+          type: FormFieldType.text,
+          order: 11,
+          required: true,
+          lockedByPolicy: true,
+          helpText: 'Name exactly as it appears on the bank account',
+        ),
+        const FormFieldConfig(
+          fieldId: 'bank_iban',
+          label: 'IBAN / Account Number',
+          type: FormFieldType.iban,
+          order: 12,
+          required: true,
+          lockedByPolicy: true,
+          helpText: '24-character IBAN (e.g. PK36SCBL0000001123456702) or your account number',
         ),
       ];
 }

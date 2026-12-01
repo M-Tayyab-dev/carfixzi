@@ -109,6 +109,7 @@ class _PartnerApplication {
   final String businessAddress;
   final String contactPhone;
   final String? ownerEmail;
+  final String? ownerUid;
   final String status;
   final String? reviewNote;
   final DateTime? submittedAt;
@@ -122,6 +123,7 @@ class _PartnerApplication {
     required this.businessAddress,
     required this.contactPhone,
     required this.ownerEmail,
+    required this.ownerUid,
     required this.status,
     required this.reviewNote,
     required this.submittedAt,
@@ -165,6 +167,7 @@ class _PartnerApplication {
       businessAddress: (data['businessAddress'] as String?) ?? '',
       contactPhone: (data['contactPhone'] as String?) ?? '',
       ownerEmail: data['ownerEmail'] as String?,
+      ownerUid: data['ownerUid'] as String?,
       status: (data['status'] as String?) ?? 'Pending Review',
       reviewNote: data['reviewNote'] as String?,
       submittedAt: (data['submittedAt'] as Timestamp?)?.toDate(),
@@ -187,6 +190,8 @@ StatusBadgeVariant _statusVariant(String status) {
       return StatusBadgeVariant.success;
     case 'Rejected':
       return StatusBadgeVariant.error;
+    case 'Changes Required':
+      return StatusBadgeVariant.info;
     default:
       return StatusBadgeVariant.warning;
   }
@@ -300,19 +305,57 @@ class _ApplicationReviewPageState extends State<_ApplicationReviewPage> {
   }
 
   Future<void> _decide(String status) async {
+    if (status != 'Approved' && _noteCtrl.text.trim().isEmpty) {
+      Get.snackbar(
+        'Note Required',
+        'Please write a note so the workshop knows what to fix or why it was declined.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return;
+    }
     setState(() => _saving = true);
     try {
       final reviewer = FirebaseAuth.instance.currentUser;
-      await widget.app.ref.update({
+      final batch = FirebaseFirestore.instance.batch();
+      batch.update(widget.app.ref, {
         'status': status,
         'reviewNote': _noteCtrl.text.trim(),
         'reviewedBy': reviewer?.uid,
         'reviewedByEmail': reviewer?.email,
         'reviewedAt': FieldValue.serverTimestamp(),
       });
+      // Keep the workshop's own account in sync so login routes it correctly.
+      final ownerUid = widget.app.ownerUid;
+      if (ownerUid != null) {
+        final partnerStatus = switch (status) {
+          'Approved' => 'approved',
+          'Rejected' => 'rejected',
+          'Changes Required' => 'changes_required',
+          _ => 'pending_review',
+        };
+        batch.update(FirebaseFirestore.instance.collection(FirestorePaths.users).doc(ownerUid), {
+          'partnerStatus': partnerStatus,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+        if (status == 'Approved') {
+          batch.set(
+            FirebaseFirestore.instance.collection(FirestorePaths.partners).doc(ownerUid),
+            {
+              'partnerId': ownerUid,
+              'name': widget.app.businessName,
+              'address': widget.app.businessAddress,
+              'phone': widget.app.contactPhone,
+              'published': true,
+              'approvedAt': FieldValue.serverTimestamp(),
+            },
+            SetOptions(merge: true),
+          );
+        }
+      }
+      await batch.commit();
       Get.back();
       Get.snackbar(
-        status == 'Approved' ? 'Partner Approved' : 'Application Rejected',
+        status == 'Approved' ? 'Partner Approved' : status == 'Changes Required' ? 'Changes Requested' : 'Application Rejected',
         '${widget.app.businessName} marked as $status.',
         snackPosition: SnackPosition.BOTTOM,
         backgroundColor: status == 'Approved' ? AppColors.successContainer : AppColors.errorContainer,
@@ -393,9 +436,12 @@ class _ApplicationReviewPageState extends State<_ApplicationReviewPage> {
                   maxLines: 3,
                 ),
                 const SizedBox(height: 16),
-                Row(
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
                   children: [
-                    Expanded(
+                    SizedBox(
+                      width: 200,
                       child: OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
                           foregroundColor: AppColors.error,
@@ -407,8 +453,21 @@ class _ApplicationReviewPageState extends State<_ApplicationReviewPage> {
                         onPressed: _saving ? null : () => _decide('Rejected'),
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
+                    SizedBox(
+                      width: 200,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.primaryContainer,
+                          side: const BorderSide(color: AppColors.primaryContainer),
+                          minimumSize: const Size(0, 46),
+                        ),
+                        icon: const Icon(Icons.edit_note_rounded),
+                        label: const Text('Request Changes'),
+                        onPressed: _saving ? null : () => _decide('Changes Required'),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 240,
                       child: ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.success,

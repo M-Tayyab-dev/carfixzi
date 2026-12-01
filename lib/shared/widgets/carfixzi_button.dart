@@ -79,22 +79,32 @@ class CarfixziButton extends StatelessWidget {
                       valueColor: AlwaysStoppedAnimation<Color>(textColor),
                     ),
                   )
-                : Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (icon != null) ...[
-                        Icon(icon, size: 20, color: textColor),
-                        const SizedBox(width: 8),
-                      ],
-                      Text(
-                        text,
-                        style: AppTypography.labelLarge.copyWith(
-                          color: textColor,
-                          fontWeight: FontWeight.w700,
+                : Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (icon != null) ...[
+                          Icon(icon, size: 20, color: textColor),
+                          const SizedBox(width: 8),
+                        ],
+                        // Shrinks long labels on narrow screens instead of overflowing.
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              text,
+                              maxLines: 1,
+                              style: AppTypography.labelLarge.copyWith(
+                                color: textColor,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
           ),
         ),

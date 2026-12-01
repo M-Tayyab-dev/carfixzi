@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../../theme/app_colors.dart';
 import '../../../../theme/app_typography.dart';
+import '../../../../shared/widgets/chat_rich_text.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../domain/entities/chat_message.dart';
 import '../controllers/ai_chat_controller.dart';
@@ -310,12 +311,15 @@ class _ChatBubble extends StatelessWidget {
                         ? null
                         : Border.all(color: const Color.fromRGBO(45, 49, 66, 0.08)),
                   ),
-                  child: Text(
-                    message.text,
-                    style: AppTypography.bodyMedium.copyWith(
-                      color: isUser ? Colors.white : AppColors.onSurface,
-                    ),
-                  ),
+                  child: isUser
+                      ? Text(
+                          message.text,
+                          style: AppTypography.bodyMedium.copyWith(color: Colors.white),
+                        )
+                      : ChatRichText(
+                          message.text,
+                          style: AppTypography.bodyMedium.copyWith(color: AppColors.onSurface),
+                        ),
                 ),
                 // Source citations
                 if (message.sources != null && message.sources!.isNotEmpty) ...[

@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../../theme/app_colors.dart';
@@ -5,7 +7,7 @@ import '../../../../theme/app_typography.dart';
 import '../../../../core/utils/currency_utils.dart';
 import '../../../../shared/widgets/carfixzi_card.dart';
 import '../../../../shared/widgets/status_badge.dart';
-import '../../../customer/domain/entities/part_item.dart';
+import '../../data/partner_catalog_refs.dart';
 
 /// D21: Partner Inventory Management
 /// Allows workshop partners to view, search, and manage their spare parts stock.
@@ -23,7 +25,11 @@ class PartnerInventoryView extends StatefulWidget {
 }
 
 class _PartnerInventoryViewState extends State<PartnerInventoryView> {
-  late List<_InventoryItem> _inventory;
+  List<_InventoryItem> _inventory = [];
+  bool _loading = true;
+  String? _loadError;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _subscription;
+  final String? _uid = PartnerCatalogRefs.currentUid;
   String _filterCategory = 'All';
   String _searchQuery = '';
   final TextEditingController _searchCtrl = TextEditingController();
@@ -40,17 +46,59 @@ class _PartnerInventoryViewState extends State<PartnerInventoryView> {
   @override
   void initState() {
     super.initState();
-    // Seed with pilot parts belonging to current partner (ws_01)
-    _inventory = PartItem.pilotParts
-        .where((p) => p.partnerId == 'ws_01')
-        .map((p) => _InventoryItem.fromPartItem(p))
-        .toList();
+    if (_uid == null) {
+      _loading = false;
+      _loadError = 'Please sign in with your workshop account to manage parts.';
+      return;
+    }
+    _subscription = PartnerCatalogRefs.parts(_uid).orderBy('title').snapshots().listen(
+      (snap) {
+        if (!mounted) return;
+        setState(() {
+          _inventory = snap.docs.map(_InventoryItem.fromDoc).toList();
+          _loading = false;
+          _loadError = null;
+        });
+      },
+      onError: (e) {
+        if (!mounted) return;
+        setState(() {
+          _loading = false;
+          _loadError = 'Could not load your parts: $e';
+        });
+      },
+    );
   }
 
   @override
   void dispose() {
+    _subscription?.cancel();
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  void _showError(String title, Object e) {
+    Get.snackbar(
+      title,
+      '$e',
+      snackPosition: SnackPosition.BOTTOM,
+      backgroundColor: AppColors.errorContainer,
+      colorText: AppColors.error,
+    );
+  }
+
+  Future<void> _adjustStock(_InventoryItem item, int delta) async {
+    if (_uid == null) return;
+    final newStock = (item.stock + delta).clamp(0, 9999);
+    setState(() => item.stock = newStock); // Optimistic update
+    try {
+      await PartnerCatalogRefs.parts(_uid).doc(item.id).update({
+        'stock': newStock,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (e) {
+      _showError('Stock Update Failed', e);
+    }
   }
 
   List<_InventoryItem> get _filteredInventory {
@@ -77,7 +125,7 @@ class _PartnerInventoryViewState extends State<PartnerInventoryView> {
         centerTitle: true,
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: _showAddSkuDialog,
+        onPressed: () => _showPartDialog(),
         backgroundColor: AppColors.accentGold,
         foregroundColor: AppColors.darkSlate,
         icon: const Icon(Icons.add_rounded),
@@ -184,29 +232,45 @@ class _PartnerInventoryViewState extends State<PartnerInventoryView> {
 
             // Inventory List
             Expanded(
-              child: filtered.isEmpty
-                  ? Center(
-                      child: Text(
-                        'No parts match your filter.',
-                        style: AppTypography.bodySmall.copyWith(color: AppColors.outline),
-                      ),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.all(16),
-                      itemCount: filtered.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 12),
-                      itemBuilder: (context, index) {
-                        final item = filtered[index];
-                        return _InventoryCard(
-                          item: item,
-                          onStockAdjust: (delta) {
-                            setState(() {
-                              item.stock = (item.stock + delta).clamp(0, 9999);
-                            });
-                          },
-                        );
-                      },
-                    ),
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _loadError != null
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text(
+                              _loadError!,
+                              textAlign: TextAlign.center,
+                              style: AppTypography.bodySmall.copyWith(color: AppColors.error),
+                            ),
+                          ),
+                        )
+                      : filtered.isEmpty
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Text(
+                                  _inventory.isEmpty
+                                      ? 'No spare parts yet. Tap "Add Part" to list the parts you sell.'
+                                      : 'No parts match your filter.',
+                                  textAlign: TextAlign.center,
+                                  style: AppTypography.bodySmall.copyWith(color: AppColors.outline),
+                                ),
+                              ),
+                            )
+                          : ListView.separated(
+                              padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, _) => const SizedBox(height: 12),
+                              itemBuilder: (context, index) {
+                                final item = filtered[index];
+                                return _InventoryCard(
+                                  item: item,
+                                  onStockAdjust: (delta) => _adjustStock(item, delta),
+                                  onEdit: () => _showPartDialog(existing: item),
+                                );
+                              },
+                            ),
             ),
           ],
         ),
@@ -214,130 +278,169 @@ class _PartnerInventoryViewState extends State<PartnerInventoryView> {
     );
   }
 
-  void _showAddSkuDialog() {
-    final skuCtrl = TextEditingController();
-    final titleCtrl = TextEditingController();
-    final priceCtrl = TextEditingController();
-    final stockCtrl = TextEditingController();
-    String selectedCategory = 'Braking';
+  void _showPartDialog({_InventoryItem? existing}) {
+    if (_uid == null) return;
+    final isEdit = existing != null;
+    final skuCtrl = TextEditingController(text: existing?.sku ?? '');
+    final titleCtrl = TextEditingController(text: existing?.title ?? '');
+    final compatCtrl = TextEditingController(text: existing?.compatibility ?? '');
+    final priceCtrl = TextEditingController(
+      text: existing != null ? (existing.pricePaisa ~/ 100).toString() : '',
+    );
+    final stockCtrl = TextEditingController(text: existing?.stock.toString() ?? '');
+    final reserveCtrl = TextEditingController(text: (existing?.minReserve ?? 5).toString());
+    final partCategories = _categories.where((c) => c != 'All').toList();
+    String selectedCategory =
+        existing != null && partCategories.contains(existing.category) ? existing.category : partCategories.first;
+    bool saving = false;
 
-    Get.defaultDialog(
-      title: 'Add New Part',
-      titleStyle: AppTypography.headlineSmall.copyWith(fontWeight: FontWeight.w700),
-      contentPadding: const EdgeInsets.all(20),
-      content: StatefulBuilder(
-        builder: (context, setDialogState) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: skuCtrl,
-              decoration: InputDecoration(
-                labelText: 'Part Code',
-                hintText: 'e.g. BRK-DISC-001',
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: titleCtrl,
-              decoration: InputDecoration(
-                labelText: 'Part Name',
-                hintText: 'e.g. Front Disc Rotor Set',
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-              ),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              value: selectedCategory,
-              items: ['Braking', 'Fluids & Lubes', 'Ignition', 'Filters', 'Engine']
-                  .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                  .toList(),
-              onChanged: (v) => setDialogState(() => selectedCategory = v!),
-              decoration: InputDecoration(
-                labelText: 'Category',
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: priceCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: 'Price (Rs)',
-                      hintText: '5000',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextField(
-                    controller: stockCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: 'Initial Stock',
-                      hintText: '20',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-      confirm: ElevatedButton(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.accentGold,
-          foregroundColor: AppColors.darkSlate,
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-        ),
-        onPressed: () {
-          final sku = skuCtrl.text.trim();
-          final title = titleCtrl.text.trim();
-          final price = int.tryParse(priceCtrl.text.trim()) ?? 0;
-          final stock = int.tryParse(stockCtrl.text.trim()) ?? 0;
+    InputDecoration deco(String label, [String? hint]) => InputDecoration(
+          labelText: label,
+          hintText: hint,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+        );
 
-          if (sku.isEmpty || title.isEmpty || price <= 0) {
-            Get.snackbar(
-              'Validation Error',
-              'Please fill Part Code, Part Name and a valid Price.',
-              snackPosition: SnackPosition.BOTTOM,
-              backgroundColor: AppColors.errorContainer,
-              colorText: AppColors.error,
-            );
-            return;
+    Get.dialog(
+      StatefulBuilder(
+        builder: (context, setDialogState) {
+          Future<void> save() async {
+            final sku = skuCtrl.text.trim();
+            final title = titleCtrl.text.trim();
+            final price = int.tryParse(priceCtrl.text.trim()) ?? 0;
+            final stock = int.tryParse(stockCtrl.text.trim()) ?? 0;
+            final reserve = int.tryParse(reserveCtrl.text.trim()) ?? 5;
+
+            if (sku.isEmpty || title.isEmpty || price <= 0) {
+              Get.snackbar(
+                'Validation Error',
+                'Please fill Part Code, Part Name and a valid Price.',
+                snackPosition: SnackPosition.BOTTOM,
+                backgroundColor: AppColors.errorContainer,
+                colorText: AppColors.error,
+              );
+              return;
+            }
+
+            setDialogState(() => saving = true);
+            final data = {
+              'sku': sku,
+              'title': title,
+              'category': selectedCategory,
+              'compatibility': compatCtrl.text.trim().isEmpty ? 'Universal' : compatCtrl.text.trim(),
+              'pricePaisa': price * 100,
+              'stock': stock.clamp(0, 9999),
+              'minReserve': reserve.clamp(0, 9999),
+              'partnerId': _uid,
+              'updatedAt': FieldValue.serverTimestamp(),
+            };
+            try {
+              final ref = PartnerCatalogRefs.parts(_uid);
+              if (isEdit) {
+                await ref.doc(existing.id).update(data);
+              } else {
+                await ref.add({...data, 'createdAt': FieldValue.serverTimestamp()});
+              }
+              Get.back();
+              Get.snackbar(
+                isEdit ? 'Part Updated' : 'Part Added',
+                '$title ($sku) ${isEdit ? 'updated' : 'added to your inventory'}.',
+                snackPosition: SnackPosition.BOTTOM,
+                duration: const Duration(seconds: 2),
+              );
+            } catch (e) {
+              setDialogState(() => saving = false);
+              _showError('Save Failed', e);
+            }
           }
 
-          setState(() {
-            _inventory.add(_InventoryItem(
-              id: 'part_custom_${DateTime.now().millisecondsSinceEpoch}',
-              sku: sku,
-              title: title,
-              category: selectedCategory,
-              compatibility: 'Universal',
-              pricePaisa: price * 100,
-              stock: stock,
-              minReserve: 5,
-            ));
-          });
+          Future<void> delete() async {
+            setDialogState(() => saving = true);
+            try {
+              await PartnerCatalogRefs.parts(_uid).doc(existing!.id).delete();
+              Get.back();
+              Get.snackbar('Part Removed', '${existing.title} removed from your inventory.',
+                  snackPosition: SnackPosition.BOTTOM, duration: const Duration(seconds: 2));
+            } catch (e) {
+              setDialogState(() => saving = false);
+              _showError('Delete Failed', e);
+            }
+          }
 
-          Get.back();
-          Get.snackbar(
-            'Part Added',
-            '$title ($sku) added to your inventory.',
-            snackPosition: SnackPosition.BOTTOM,
-            duration: const Duration(seconds: 2),
+          return AlertDialog(
+            title: Text(isEdit ? 'Edit Part' : 'Add New Part',
+                style: AppTypography.headlineSmall.copyWith(fontWeight: FontWeight.w700)),
+            content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(controller: skuCtrl, decoration: deco('Part Code', 'e.g. BRK-DISC-001')),
+                    const SizedBox(height: 12),
+                    TextField(controller: titleCtrl, decoration: deco('Part Name', 'e.g. Front Disc Rotor Set')),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      value: selectedCategory,
+                      isExpanded: true,
+                      items: partCategories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                      onChanged: (v) => setDialogState(() => selectedCategory = v!),
+                      decoration: deco('Category'),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: compatCtrl,
+                      decoration: deco('Fits Vehicles', 'e.g. Toyota Corolla 2014-2020'),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: priceCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: deco('Price (Rs)', '5000'),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextField(
+                            controller: stockCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: deco('In Stock', '20'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: reserveCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: deco('Low Stock Warning At', '5'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              if (isEdit)
+                TextButton(
+                  style: TextButton.styleFrom(foregroundColor: AppColors.error),
+                  onPressed: saving ? null : delete,
+                  child: const Text('Delete'),
+                ),
+              TextButton(onPressed: saving ? null : () => Get.back(), child: const Text('Cancel')),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.accentGold,
+                  foregroundColor: AppColors.darkSlate,
+                ),
+                onPressed: saving ? null : save,
+                child: Text(saving ? 'Saving...' : (isEdit ? 'Save Changes' : 'Add Part')),
+              ),
+            ],
           );
         },
-        child: const Text('Add Part'),
-      ),
-      cancel: TextButton(
-        onPressed: () => Get.back(),
-        child: const Text('Cancel'),
       ),
     );
   }
@@ -368,30 +471,36 @@ class _InventoryItem {
   bool get isLowStock => stock > 0 && stock <= minReserve;
   bool get isOutOfStock => stock <= 0;
 
-  factory _InventoryItem.fromPartItem(PartItem p) => _InventoryItem(
-        id: p.id,
-        sku: p.sku,
-        title: p.title,
-        category: p.category,
-        compatibility: p.compatibility,
-        pricePaisa: p.pricePaisa,
-        stock: p.availableStock,
-        minReserve: p.minReserveThreshold,
-      );
+  factory _InventoryItem.fromDoc(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+    final d = doc.data();
+    return _InventoryItem(
+      id: doc.id,
+      sku: (d['sku'] ?? '').toString(),
+      title: (d['title'] ?? '').toString(),
+      category: (d['category'] ?? 'Engine').toString(),
+      compatibility: (d['compatibility'] ?? 'Universal').toString(),
+      pricePaisa: (d['pricePaisa'] as num?)?.toInt() ?? 0,
+      stock: (d['stock'] as num?)?.toInt() ?? 0,
+      minReserve: (d['minReserve'] as num?)?.toInt() ?? 5,
+    );
+  }
 }
 
 class _InventoryCard extends StatelessWidget {
   final _InventoryItem item;
   final void Function(int delta) onStockAdjust;
+  final VoidCallback onEdit;
 
   const _InventoryCard({
     required this.item,
     required this.onStockAdjust,
+    required this.onEdit,
   });
 
   @override
   Widget build(BuildContext context) {
     return CarfixziCard(
+      onTap: onEdit,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

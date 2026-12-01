@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
 import '../../domain/entities/chat_message.dart';
 import '../../../../core/constants/api_endpoints.dart';
+import '../../../../core/constants/app_constants.dart';
 import '../../../../core/constants/app_secrets.dart';
 import '../../../auth/domain/contracts/auth_repository.dart';
 
@@ -66,6 +67,20 @@ class AiChatController extends GetxController {
     // Always provide direct booking action
     actions.add(const SuggestedAction(label: '📅 Confirm & Book Service', route: '/customer/booking'));
     actions.add(const SuggestedAction(label: '📍 Select Workshop in Sahiwal', route: '/customer/workshops'));
+
+    // 0. Questions about who built the app / which AI it is get the official answer.
+    if (AppConstants.isCreditsQuestion(text)) {
+      messages.add(
+        ChatMessage(
+          id: DateTime.now().millisecondsSinceEpoch.toString(),
+          text: AppConstants.aiCreditsAnswer,
+          isUser: false,
+          timestamp: DateTime.now(),
+        ),
+      );
+      isLoading.value = false;
+      return;
+    }
 
     // 1. First attempt direct Groq Cloud API
     try {
@@ -171,7 +186,8 @@ class AiChatController extends GetxController {
                     '6. Service booking guidance - help customers choose the right service and workshop. '
                     '7. Vehicle troubleshooting - diagnose common issues and recommend appropriate services. '
                     'When users ask about booking a service, provide workshop options with estimated pricing and ask if they want to proceed. '
-                    'Be polite, friendly, and practical. Use formatting with bullet points where appropriate. Always mention prices in PKR.',
+                    'Be polite, friendly, and practical. Use formatting with bullet points where appropriate. Always mention prices in PKR. '
+                    '${AppConstants.aiIdentityRules}',
               },
               {
                 'role': 'user',
@@ -179,7 +195,8 @@ class AiChatController extends GetxController {
               },
             ],
             'temperature': 0.7,
-            'max_tokens': 800,
+            'max_tokens': 1500,
+            'reasoning_effort': 'low',
           }),
         )
         .timeout(const Duration(seconds: 15));
@@ -206,7 +223,8 @@ class AiChatController extends GetxController {
               'messages': [
                 {
                   'role': 'system',
-                  'content': 'You are CARFIXZI AI Assistant for automotive services in Sahiwal, Pakistan.',
+                  'content': 'You are CARFIXZI AI Assistant for automotive services in Sahiwal, Pakistan. '
+                      '${AppConstants.aiIdentityRules}',
                 },
                 {
                   'role': 'user',

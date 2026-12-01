@@ -6,6 +6,7 @@ import '../../../../core/utils/currency_utils.dart';
 import '../../../../shared/widgets/carfixzi_card.dart';
 import '../../../../app/routes/app_routes.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
+import '../../data/sample_workshops_seeder.dart';
 
 /// D24: Super Admin Dashboard (Web / Desktop Root Portal)
 /// Highest level platform control:
@@ -63,6 +64,27 @@ class SuperAdminDashboardView extends StatelessWidget {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Load sample workshops',
+            icon: const Icon(Icons.add_business_outlined, color: AppColors.primaryContainer),
+            onPressed: () async {
+              try {
+                final count = await SampleWorkshopsSeeder.seed();
+                Get.snackbar(
+                  'Sample Data Loaded',
+                  '$count sample workshops with services and spare parts were saved to the database.',
+                  snackPosition: SnackPosition.BOTTOM,
+                  backgroundColor: AppColors.successContainer,
+                  colorText: AppColors.success,
+                );
+              } catch (e) {
+                Get.snackbar('Could Not Load Sample Data', '$e',
+                    snackPosition: SnackPosition.BOTTOM,
+                    backgroundColor: AppColors.errorContainer,
+                    colorText: AppColors.error);
+              }
+            },
+          ),
           IconButton(
             tooltip: 'Platform AI Assistant',
             icon: const Icon(Icons.smart_toy_outlined, color: AppColors.primaryContainer),

@@ -6,6 +6,7 @@ import '../../../../core/utils/currency_utils.dart';
 import '../../../../shared/widgets/carfixzi_card.dart';
 import '../../../../shared/widgets/status_badge.dart';
 import '../../../../app/routes/app_routes.dart';
+import 'partner_application_details_view.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 import 'partner_inventory_view.dart';
 import 'partner_billing_view.dart';
@@ -184,7 +185,7 @@ class _PartnerDashboardViewState extends State<PartnerDashboardView> {
               ),
               const SizedBox(height: 20),
 
-              // Operational Quick Action Buttons (switches tabs!)
+              // Operational Quick Action Buttons
               Row(
                 children: [
                   Expanded(
@@ -198,9 +199,22 @@ class _PartnerDashboardViewState extends State<PartnerDashboardView> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: _ActionTile(
+                      icon: Icons.build_circle_outlined,
+                      label: 'My Services',
+                      badgeCount: null,
+                      onTap: () => Get.toNamed(AppRoutes.partnerServices),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: _ActionTile(
                       icon: Icons.inventory_2_outlined,
-                      label: 'Parts Inventory',
-                      badgeCount: '2 Low',
+                      label: 'Spare Parts',
+                      badgeCount: null,
                       onTap: () => setState(() => _currentNavIndex = 2),
                     ),
                   ),
@@ -530,6 +544,22 @@ class _PartnerDashboardViewState extends State<PartnerDashboardView> {
                       subtitle: const Text('Troubleshooting & repair manuals'),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () => Get.toNamed(AppRoutes.partnerAiAssistant),
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.description_outlined, color: AppColors.primaryContainer),
+                      title: const Text('My Application & Documents'),
+                      subtitle: const Text('View, download or update your CNIC, NTN and bank details'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => Get.to(() => const PartnerApplicationDetailsView()),
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.build_circle_outlined, color: AppColors.primaryContainer),
+                      title: const Text('My Services'),
+                      subtitle: const Text('Add services and set your prices'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => Get.toNamed(AppRoutes.partnerServices),
                     ),
                     const Divider(height: 1),
                     ListTile(

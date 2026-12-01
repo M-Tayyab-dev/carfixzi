@@ -37,9 +37,13 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
   final Map<String, TextEditingController> _controllers = {};
   final Map<String, String> _uploadedMedia = {}; // fieldId -> Cloudinary secure_url
   final Set<String> _uploadingFields = {};
+  final Map<String, String> _dropdownValues = {}; // fieldId -> selected option
   final MediaUploadService _mediaService = MediaUploadService();
   late FormBuilderController _formCtrl;
   bool _isSubmitting = false;
+  bool _loadingExisting = true;
+  bool _isResubmission = false;
+  String? _reviewNote;
 
   @override
   void initState() {
@@ -54,6 +58,61 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
     for (var f in _formCtrl.currentVersion.value.activeFields) {
       _controllers[f.fieldId] = TextEditingController();
     }
+    _loadExistingApplication();
+  }
+
+  /// Pre-fills the form when the partner is editing an application they already submitted.
+  Future<void> _loadExistingApplication() async {
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null) return;
+      final doc = await FirebaseFirestore.instance.collection(FirestorePaths.partnerApplications).doc(uid).get();
+      final data = doc.data();
+      if (data == null || !mounted) return;
+
+      final answers = (data['answers'] as Map<String, dynamic>?) ?? {};
+      final media = (data['media'] as Map<String, dynamic>?) ?? {};
+      setState(() {
+        _isResubmission = true;
+        final note = (data['reviewNote'] as String?)?.trim() ?? '';
+        _reviewNote = note.isEmpty ? null : note;
+        for (final f in _formCtrl.currentVersion.value.activeFields) {
+          final answer = answers[f.fieldId] as Map<String, dynamic>?;
+          final value = answer?['value']?.toString() ?? '';
+          if (f.type == FormFieldType.dropdown) {
+            if (value.isNotEmpty && (f.options ?? const []).contains(value)) _dropdownValues[f.fieldId] = value;
+          } else if (value.isNotEmpty) {
+            _controllers.putIfAbsent(f.fieldId, () => TextEditingController()).text = value;
+          }
+          final url = (media[f.fieldId] as Map<String, dynamic>?)?['url'] as String?;
+          if (url != null && url.isNotEmpty) _uploadedMedia[f.fieldId] = url;
+        }
+      });
+    } catch (e) {
+      debugPrint('[PartnerOnboarding] Could not load existing application: $e');
+    } finally {
+      if (mounted) setState(() => _loadingExisting = false);
+    }
+  }
+
+  String? _validateText(FormFieldConfig field, String? v) {
+    final value = v?.trim() ?? '';
+    if (value.isEmpty) return field.required ? '${field.label} is required' : null;
+    switch (field.type) {
+      case FormFieldType.ntn:
+        return RegExp(r'^\d{7}-?\d$').hasMatch(value) ? null : 'Enter a valid NTN, e.g. 1234567-8';
+      case FormFieldType.iban:
+        final compact = value.replaceAll(' ', '').toUpperCase();
+        final isIban = RegExp(r'^PK\d{2}[A-Z]{4}\d{16}$').hasMatch(compact);
+        final isAccount = RegExp(r'^\d{8,20}$').hasMatch(compact);
+        return isIban || isAccount ? null : 'Enter a 24-character IBAN (PK..) or an 8-20 digit account number';
+      case FormFieldType.phone:
+        return RegExp(r'^(\+92|0)?3\d{2}-?\d{7}$').hasMatch(value.replaceAll(' ', ''))
+            ? null
+            : 'Enter a valid Pakistani mobile number, e.g. 03001234567';
+      default:
+        return null;
+    }
   }
 
   @override
@@ -65,6 +124,11 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
   }
 
   Future<void> _handleMediaUpload(String fieldId, String label, FormFieldType type) async {
+    if (type == FormFieldType.liveSelfie) {
+      // Live photo only: open the front camera directly, no gallery option.
+      await _pickImageFromSource(fieldId, label, ImageSource.camera, preferredCamera: CameraDevice.front);
+      return;
+    }
     if (type == FormFieldType.taxReturn) {
       // PDF or Document picker
       try {
@@ -133,12 +197,18 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
     }
   }
 
-  Future<void> _pickImageFromSource(String fieldId, String label, ImageSource source) async {
+  Future<void> _pickImageFromSource(
+    String fieldId,
+    String label,
+    ImageSource source, {
+    CameraDevice preferredCamera = CameraDevice.rear,
+  }) async {
     try {
       setState(() => _uploadingFields.add(fieldId));
       final result = await _mediaService.pickAndUploadImage(
         source: source,
         folder: 'carfixzi/onboarding/$fieldId',
+        preferredCamera: preferredCamera,
       );
       if (result != null) {
         setState(() {
@@ -170,7 +240,18 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
       // Validate mandatory verification uploads
       final activeFields = _formCtrl.currentVersion.value.activeFields;
       for (var f in activeFields) {
-        if (f.type.isProtectedDocument || f.type == FormFieldType.businessPhoto) {
+        if (f.type == FormFieldType.dropdown && f.required && !_dropdownValues.containsKey(f.fieldId)) {
+          Get.snackbar(
+            'Required Field Missing',
+            'Please select your ${f.label}.',
+            snackPosition: SnackPosition.BOTTOM,
+            backgroundColor: Colors.red.shade100,
+            colorText: Colors.red.shade900,
+            margin: const EdgeInsets.all(16),
+          );
+          return;
+        }
+        if (f.type.isMediaUpload && f.required) {
           if (!_uploadedMedia.containsKey(f.fieldId)) {
             Get.snackbar(
               'Required Document Missing',
@@ -197,7 +278,7 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
       final answers = <String, dynamic>{};
       final media = <String, dynamic>{};
       for (final f in activeFields) {
-        if (f.type.isProtectedDocument || f.type == FormFieldType.businessPhoto) {
+        if (f.type.isMediaUpload) {
           final url = _uploadedMedia[f.fieldId];
           if (url != null) {
             media[f.fieldId] = {
@@ -211,7 +292,9 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
           answers[f.fieldId] = {
             'label': f.label,
             'type': f.type.name,
-            'value': _controllers[f.fieldId]?.text.trim() ?? '',
+            'value': f.type == FormFieldType.dropdown
+                ? (_dropdownValues[f.fieldId] ?? '')
+                : (_controllers[f.fieldId]?.text.trim() ?? ''),
             'order': f.order,
           };
         }
@@ -233,7 +316,9 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
         'answers': answers,
         'media': media,
         'status': 'Pending Review',
+        'reviewNote': null,
         'submittedAt': FieldValue.serverTimestamp(),
+        'resubmission': _isResubmission,
       });
 
       if (!mounted) return;
@@ -260,20 +345,27 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
     return Scaffold(
       backgroundColor: AppColors.surface,
       appBar: AppBar(
-        title: Text('Workshop Onboarding', style: AppTypography.headlineSmall),
+        title: Text(_isResubmission ? 'Edit Application' : 'Workshop Onboarding', style: AppTypography.headlineSmall),
         centerTitle: true,
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
+        child: _loadingExisting
+            ? const Center(child: CircularProgressIndicator())
+            : SingleChildScrollView(
           padding: const EdgeInsets.all(20),
-          child: Form(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Form(
             key: _formKey,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // Step Banner
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 8,
+                  runSpacing: 6,
                   children: [
                     const StatusBadge(
                       label: 'STEP 2 OF 2 · VERIFICATION',
@@ -295,6 +387,19 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
                   'Submit your official business credentials. Documents are protected and reviewed solely by authorized platform administrators.',
                   style: AppTypography.bodySmall,
                 ),
+                if (_reviewNote != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.warningContainer,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text('Admin note: $_reviewNote',
+                        style: AppTypography.bodySmall.copyWith(color: AppColors.darkSlate, fontWeight: FontWeight.w600)),
+                  ),
+                ],
                 const SizedBox(height: 24),
 
                 // Dynamically Rendered Fields based on Active Schema Version
@@ -309,13 +414,15 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
 
                 // Submit Button
                 CarfixziButton(
-                  text: 'Submit Application for Review',
+                  text: _isResubmission ? 'Save & Resubmit for Review' : 'Submit Application for Review',
                   icon: Icons.send_rounded,
-                  isLoading: _isSubmitting,
+                  isLoading: _isSubmitting || _uploadingFields.isNotEmpty,
                   onPressed: _handleSubmit,
                 ),
                 const SizedBox(height: 24),
               ],
+            ),
+          ),
             ),
           ),
         ),
@@ -325,7 +432,49 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
 
   Widget _buildDynamicField(FormFieldConfig field) {
     // Media Upload Fields (Storefront Photo, CNIC Front, CNIC Back, Tax Return)
-    if (field.type.isProtectedDocument || field.type == FormFieldType.businessPhoto) {
+    if (field.type == FormFieldType.dropdown) {
+      final options = field.options ?? const <String>[];
+      return CarfixziCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.account_balance_rounded, size: 20, color: AppColors.primaryContainer),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(field.label, style: AppTypography.labelMedium.copyWith(fontWeight: FontWeight.w700)),
+                ),
+                if (field.required)
+                  Text('*Required', style: AppTypography.labelSmall.copyWith(color: AppColors.error)),
+              ],
+            ),
+            if (field.helpText != null) ...[
+              const SizedBox(height: 4),
+              Text(field.helpText!, style: AppTypography.bodySmall),
+            ],
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              value: _dropdownValues[field.fieldId],
+              isExpanded: true,
+              hint: Text('Select ${field.label.toLowerCase()}'),
+              items: options
+                  .map((o) => DropdownMenuItem(value: o, child: Text(o, overflow: TextOverflow.ellipsis)))
+                  .toList(),
+              onChanged: (v) => setState(() {
+                if (v != null) _dropdownValues[field.fieldId] = v;
+              }),
+              decoration: InputDecoration(
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (field.type.isMediaUpload) {
       final isAttached = _uploadedMedia.containsKey(field.fieldId);
       final isUploading = _uploadingFields.contains(field.fieldId);
       final mediaUrl = _uploadedMedia[field.fieldId] ?? '';
@@ -337,7 +486,11 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
             Row(
               children: [
                 Icon(
-                  field.type.isProtectedDocument ? Icons.shield_outlined : Icons.storefront_outlined,
+                  field.type == FormFieldType.liveSelfie
+                      ? Icons.face_retouching_natural_rounded
+                      : field.type.isProtectedDocument
+                          ? Icons.shield_outlined
+                          : Icons.storefront_outlined,
                   size: 20,
                   color: AppColors.primaryContainer,
                 ),
@@ -374,7 +527,7 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
                     ),
                     const SizedBox(width: 12),
                     Text(
-                      'Uploading to Cloudinary (mbecykon)...',
+                      'Uploading securely...',
                       style: AppTypography.bodySmall.copyWith(color: AppColors.primaryContainer, fontWeight: FontWeight.w600),
                     ),
                   ],
@@ -390,7 +543,7 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Cloudinary URL: $mediaUrl',
+                          field.type == FormFieldType.taxReturn ? 'Document attached' : 'Photo attached',
                           style: AppTypography.bodySmall.copyWith(color: AppColors.success),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -398,7 +551,7 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
                       ),
                       TextButton(
                         onPressed: () => _handleMediaUpload(field.fieldId, field.label, field.type),
-                        child: const Text('Replace'),
+                        child: Text(field.type == FormFieldType.liveSelfie ? 'Retake' : 'Replace'),
                       ),
                     ],
                   ),
@@ -408,8 +561,8 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
                       borderRadius: BorderRadius.circular(6),
                       child: Image.network(
                         mediaUrl,
-                        height: 90,
-                        width: double.infinity,
+                        height: field.type == FormFieldType.liveSelfie ? 160 : 90,
+                        width: field.type == FormFieldType.liveSelfie ? 160 : double.infinity,
                         fit: BoxFit.cover,
                         errorBuilder: (_, _, _) => const SizedBox.shrink(),
                       ),
@@ -423,8 +576,15 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
                   minimumSize: const Size(double.infinity, 44),
                   side: const BorderSide(color: AppColors.primaryContainer),
                 ),
-                icon: const Icon(Icons.cloud_upload_outlined, size: 18),
-                label: Text('Upload ${field.type == FormFieldType.taxReturn ? "PDF Document" : "Photo"} to Cloudinary'),
+                icon: Icon(
+                  field.type == FormFieldType.liveSelfie ? Icons.photo_camera_front_rounded : Icons.cloud_upload_outlined,
+                  size: 18,
+                ),
+                label: Text(
+                  field.type == FormFieldType.liveSelfie
+                      ? 'Open Camera & Take Live Photo'
+                      : 'Upload ${field.type == FormFieldType.taxReturn ? "PDF Document" : "Photo"}',
+                ),
                 onPressed: () => _handleMediaUpload(field.fieldId, field.label, field.type),
               ),
           ],
@@ -513,7 +673,7 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
           ? TextInputType.phone
           : (field.type == FormFieldType.number ? TextInputType.number : TextInputType.text),
       maxLines: field.type == FormFieldType.multiline ? 3 : 1,
-      validator: field.required ? (v) => v == null || v.trim().isEmpty ? '${field.label} is required' : null : null,
+      validator: (v) => _validateText(field, v),
     );
   }
 }

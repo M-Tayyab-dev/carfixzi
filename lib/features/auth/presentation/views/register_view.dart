@@ -47,6 +47,7 @@ class _RegisterViewState extends State<RegisterView> {
   }
 
   void _handleRegister() {
+    if (Get.find<AuthController>().isLoading.value) return;
     if (!_agreedToTerms) {
       Get.snackbar(
         'Terms Required',
@@ -318,7 +319,9 @@ class _RegisterViewState extends State<RegisterView> {
                   children: [
                     Text('Already registered? ', style: AppTypography.bodyMedium),
                     GestureDetector(
-                      onTap: () => Get.offNamed(AppRoutes.login),
+                      onTap: () {
+                        if (!authCtrl.isLoading.value) Get.offNamed(AppRoutes.login);
+                      },
                       child: Text(
                         'Sign In',
                         style: AppTypography.labelLarge.copyWith(

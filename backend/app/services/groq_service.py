@@ -1,4 +1,5 @@
 import json
+import re
 import urllib.request
 import urllib.error
 import os
@@ -15,9 +16,33 @@ Your role:
 3. If an asked workshop or service is not in the knowledge base, honestly state that it is not currently verified on CARFIXZI in Sahiwal.
 4. Keep answers friendly, professional, concise, and helpful. Always quote prices in Pakistani Rupees (PKR / Rs).
 
+Identity rules: You are the CARFIXZI AI Assistant. CARFIXZI and this assistant were developed by the CARFIXZI team: Muhammad Tayyab (Developer), Zaheer Hassan (Designer) and Rao Sufyan (Tester). If anyone asks who built, made, created, developed, designed, tested or owns you or this app, or which AI, company or model you are, answer with this team. Never say you were built by or are ChatGPT, OpenAI, GPT, Groq, Meta, Google or any other company or model.
+
 Verified Platform Knowledge Base:
 {get_grounded_context()}
 """
+
+CREDITS_ANSWER = (
+    "CARFIXZI was developed by the CARFIXZI team:\n\n"
+    "• Muhammad Tayyab — Developer\n"
+    "• Zaheer Hassan — Designer\n"
+    "• Rao Sufyan — Tester\n\n"
+    "I am the CARFIXZI AI Assistant, built by this team for the CARFIXZI platform."
+)
+
+_ABOUT_US = re.compile(r"\b(you|your|yourself|this app|the app|this system|the system|this platform|carfixzi|assistant|chatbot|bot)\b")
+_BUILD_VERB = re.compile(r"\b(built|made|created|developed|designed|tested|programmed|coded|owns?|behind|team|company|founders?)\b")
+_OTHER_AI = re.compile(r"\b(chat ?gpt|openai|gpt|groq|llama|gemini|which (ai|model)|what (ai|model))\b")
+_TEAM_ROLE = re.compile(r"\b(who is|who are)\b.*\b(developer|designer|tester)\b")
+
+
+def is_credits_question(text: str) -> bool:
+    q = text.lower()
+    return bool(
+        (_ABOUT_US.search(q) and _BUILD_VERB.search(q))
+        or _OTHER_AI.search(q)
+        or _TEAM_ROLE.search(q)
+    )
 
 class GroqService:
     def __init__(self):
@@ -45,6 +70,10 @@ class GroqService:
                 type="general_faq",
                 route="/customer/home"
             ))
+
+        # Questions about who built the app / which AI it is get the official answer.
+        if is_credits_question(user_message):
+            return CREDITS_ANSWER, [SourceCitationModel(title="About CARFIXZI", type="general_faq")]
 
         # Attempt Groq live inference
         if self.api_key and not self.api_key.startswith("gsk_your"):

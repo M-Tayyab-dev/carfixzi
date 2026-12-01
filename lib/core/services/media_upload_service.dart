@@ -33,10 +33,12 @@ class MediaUploadService {
   Future<UploadResult?> pickAndUploadImage({
     required ImageSource source,
     String folder = 'carfixzi/onboarding',
+    CameraDevice preferredCamera = CameraDevice.rear,
   }) async {
     try {
       final XFile? file = await _imagePicker.pickImage(
         source: source,
+        preferredCameraDevice: preferredCamera,
         maxWidth: 1600,
         maxHeight: 1600,
         imageQuality: 85,

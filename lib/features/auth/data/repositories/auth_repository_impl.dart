@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import '../../domain/contracts/auth_repository.dart';
 import '../../domain/entities/auth_user.dart';
 import '../models/auth_user_dto.dart';
@@ -8,6 +9,7 @@ import '../../../../core/enums/partner_type.dart';
 import '../../../../core/enums/application_status.dart';
 import '../../../../core/errors/app_exception.dart';
 import '../../../../core/constants/firestore_paths.dart';
+import '../../../../core/constants/app_constants.dart';
 
 class AuthRepositoryImpl implements AuthRepository {
   FirebaseAuth? _firebaseAuth;
@@ -57,42 +59,57 @@ class AuthRepositoryImpl implements AuthRepository {
     }
   }
 
+  bool _isBootstrapSuperAdmin(User fbUser) =>
+      fbUser.emailVerified &&
+      (fbUser.email ?? '').trim().toLowerCase() == AppConstants.bootstrapSuperAdminEmail;
+
+  /// Loads the user's profile. Roles come ONLY from the Firestore profile written at
+  /// sign-up (customer / workshop) or by a Super Admin (admin / super admin) — never
+  /// from the email address.
   Future<AuthUser> _fetchUserProfile(User fbUser) async {
+    Map<String, dynamic>? data;
     try {
       final doc = await _db.collection(FirestorePaths.users).doc(fbUser.uid).get();
-      if (doc.exists && doc.data() != null) {
-        final user = AuthUserDto.fromFirebaseAndFirestore(
-          firebaseUser: fbUser,
-          firestoreData: doc.data(),
-        );
-        _cachedUser = user;
-        return user;
-      }
-    } catch (_) {}
-
-    // Fallback: Infer role based on email or admin conventions
-    UserRole inferredRole = UserRole.customer;
-    final emailLower = (fbUser.email ?? '').toLowerCase();
-    if (emailLower.contains('superadmin')) {
-      inferredRole = UserRole.super_admin;
-    } else if (emailLower.contains('admin')) {
-      inferredRole = UserRole.admin;
-    } else if (emailLower.contains('workshop') || emailLower.contains('partner')) {
-      inferredRole = UserRole.workshop;
+      if (doc.exists) data = doc.data();
+    } catch (e) {
+      debugPrint('[AuthRepository] Could not load profile for ${fbUser.uid}: $e');
     }
 
+    // Platform owner: promote to Super Admin once the email is verified.
+    if (_isBootstrapSuperAdmin(fbUser) && data?['role'] != UserRole.super_admin.value) {
+      final owner = AuthUser(
+        uid: fbUser.uid,
+        email: fbUser.email ?? '',
+        displayName: fbUser.displayName ?? (data?['displayName'] as String?) ?? 'Platform Super Admin',
+        emailVerified: true,
+        role: UserRole.super_admin,
+        createdAt: fbUser.metadata.creationTime ?? DateTime.now(),
+      );
+      try {
+        await _db.collection(FirestorePaths.users).doc(fbUser.uid).set(AuthUserDto.toFirestoreMap(owner));
+        data = AuthUserDto.toFirestoreMap(owner)..['role'] = UserRole.super_admin.value;
+      } catch (e) {
+        debugPrint('[AuthRepository] Super admin bootstrap failed: $e');
+      }
+    }
+
+    if (data != null) {
+      final user = AuthUserDto.fromFirebaseAndFirestore(firebaseUser: fbUser, firestoreData: data);
+      if (!user.isActive) {
+        await _auth.signOut();
+        throw AuthException('Your account access has been revoked. Please contact the CARFIXZI Super Admin.');
+      }
+      _cachedUser = user;
+      return user;
+    }
+
+    // No profile found: treat as a regular customer. Staff roles are never inferred.
     final fallback = AuthUser(
       uid: fbUser.uid,
       email: fbUser.email ?? '',
-      displayName: fbUser.displayName ??
-          (inferredRole.isSuperAdmin
-              ? 'Platform Super Admin'
-              : inferredRole.isAdmin
-                  ? 'Regional Admin'
-                  : 'Customer User'),
-      emailVerified: inferredRole.isStaffOrAdmin ? true : fbUser.emailVerified,
-      role: inferredRole,
-      partnerStatus: inferredRole.isWorkshop ? ApplicationStatus.approved : null,
+      displayName: fbUser.displayName ?? 'Customer User',
+      emailVerified: fbUser.emailVerified,
+      role: UserRole.customer,
       createdAt: fbUser.metadata.creationTime ?? DateTime.now(),
     );
     _cachedUser = fallback;
@@ -117,79 +134,9 @@ class AuthRepositoryImpl implements AuthRepository {
 
       return await _fetchUserProfile(user);
     } on FirebaseAuthException catch (e) {
-      final emailLower = email.trim().toLowerCase();
-      // Auto-provision demo admin and super admin accounts seamlessly
-      if (e.code == 'user-not-found' || e.code == 'invalid-credential' || e.code == 'wrong-password') {
-        if (emailLower.contains('admin') || emailLower.contains('workshop') || emailLower.contains('customer')) {
-          try {
-            // Attempt auto-creation in Firebase
-            final newCred = await _auth.createUserWithEmailAndPassword(
-              email: email.trim(),
-              password: password,
-            );
-            if (newCred.user != null) {
-              final UserRole role = emailLower.contains('superadmin')
-                  ? UserRole.super_admin
-                  : emailLower.contains('admin')
-                      ? UserRole.admin
-                      : emailLower.contains('workshop')
-                          ? UserRole.workshop
-                          : UserRole.customer;
-
-              final newUser = AuthUser(
-                uid: newCred.user!.uid,
-                email: email.trim(),
-                displayName: role.isSuperAdmin
-                    ? 'Platform Super Admin'
-                    : role.isAdmin
-                        ? 'Regional Admin'
-                        : role.isWorkshop
-                            ? 'Apex GT Partner'
-                            : 'Customer Owner',
-                emailVerified: true,
-                role: role,
-                partnerType: role.isWorkshop ? PartnerType.workshop : null,
-                partnerStatus: role.isWorkshop ? ApplicationStatus.approved : null,
-                createdAt: DateTime.now(),
-              );
-
-              await _db
-                  .collection(FirestorePaths.users)
-                  .doc(newCred.user!.uid)
-                  .set(AuthUserDto.toFirestoreMap(newUser));
-
-              _cachedUser = newUser;
-              return newUser;
-            }
-          } catch (_) {
-            // Offline fallback demo user
-            final UserRole role = emailLower.contains('superadmin')
-                ? UserRole.super_admin
-                : emailLower.contains('admin')
-                    ? UserRole.admin
-                    : emailLower.contains('workshop')
-                        ? UserRole.workshop
-                        : UserRole.customer;
-
-            final mockUser = AuthUser(
-              uid: 'demo_${role.value}',
-              email: email.trim(),
-              displayName: role.isSuperAdmin
-                  ? 'Platform Super Admin'
-                  : role.isAdmin
-                      ? 'Regional Operations Admin'
-                      : 'Demo User',
-              emailVerified: true,
-              role: role,
-              partnerStatus: role.isWorkshop ? ApplicationStatus.approved : null,
-              createdAt: DateTime.now(),
-            );
-            _cachedUser = mockUser;
-            return mockUser;
-          }
-        }
-      }
       throw AuthException(_mapFirebaseAuthError(e), code: e.code);
+    } on AuthException {
+      rethrow;
     } catch (e) {
       throw AuthException(e.toString());
     }
@@ -239,11 +186,17 @@ class AuthRepositoryImpl implements AuthRepository {
         createdAt: DateTime.now(),
       );
 
-      // Persist in Firestore
-      await _db
-          .collection(FirestorePaths.users)
-          .doc(fbUser.uid)
-          .set(AuthUserDto.toFirestoreMap(newUser));
+      // Persist profile in Firestore. The Firebase Auth account already exists at
+      // this point, so a profile write failure (e.g. restrictive security rules)
+      // must not be reported as a failed registration.
+      try {
+        await _db
+            .collection(FirestorePaths.users)
+            .doc(fbUser.uid)
+            .set(AuthUserDto.toFirestoreMap(newUser));
+      } catch (e) {
+        debugPrint('[AuthRepository] Profile save failed for ${fbUser.uid}: $e');
+      }
 
       _cachedUser = newUser;
       return newUser;
