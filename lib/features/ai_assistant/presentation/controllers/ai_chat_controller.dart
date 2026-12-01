@@ -69,21 +69,8 @@ class AiChatController extends GetxController {
     actions.add(const SuggestedAction(label: '📅 Confirm & Book Service', route: '/customer/booking'));
     actions.add(const SuggestedAction(label: '📍 Select Workshop in Sahiwal', route: '/customer/workshops'));
 
-    // 0. Questions about who built the app / which AI it is get the official answer.
-    if (AppConstants.isCreditsQuestion(text)) {
-      messages.add(
-        ChatMessage(
-          id: DateTime.now().millisecondsSinceEpoch.toString(),
-          text: AppConstants.aiCreditsAnswer,
-          isUser: false,
-          timestamp: DateTime.now(),
-        ),
-      );
-      isLoading.value = false;
-      return;
-    }
-
-    // 1. First attempt direct Groq Cloud API
+    // 1. Every question goes to the Groq AI model (identity and project facts are
+    //    in the system prompt, so no fixed answers are needed).
     try {
       final groqResponse = await _queryGroq(text.trim());
       if (groqResponse != null && groqResponse.isNotEmpty) {
