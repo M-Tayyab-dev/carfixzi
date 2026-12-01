@@ -1,0 +1,70 @@
+rules_version = '2';
+
+// CARFIXZI Firestore security rules.
+// Publish: Firebase Console > Firestore Database > Rules (paste & Publish),
+// or `firebase deploy --only firestore:rules`.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function profilePath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    // Role comes from the caller's own profile document, never from the client request.
+    function isAdmin() {
+      return signedIn()
+        && exists(profilePath())
+        && get(profilePath()).data.role in ['admin', 'super_admin'];
+    }
+
+    // ---- User profiles -------------------------------------------------
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+
+      // Self-registration may only create customer or workshop profiles.
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.role in ['customer', 'workshop'];
+
+      // Users may edit their own profile but not their role or partner approval status.
+      allow update: if isAdmin()
+        || (signedIn()
+            && request.auth.uid == uid
+            && request.resource.data.role == resource.data.role
+            && request.resource.data.get('partnerStatus', null) == resource.data.get('partnerStatus', null));
+
+      allow delete: if false;
+    }
+
+    // ---- Workshop partner applications ---------------------------------
+    match /partnerApplications/{appId} {
+      // A partner submits exactly one application, keyed by their uid.
+      allow create: if signedIn()
+        && appId == request.auth.uid
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.status == 'Pending Review';
+
+      allow read: if signedIn()
+        && (resource.data.ownerUid == request.auth.uid || isAdmin());
+
+      // Admins approve/reject; partners may resubmit while not yet approved.
+      allow update: if isAdmin()
+        || (signedIn()
+            && appId == request.auth.uid
+            && resource.data.status != 'Approved'
+            && request.resource.data.ownerUid == request.auth.uid
+            && request.resource.data.status == 'Pending Review');
+
+      allow delete: if false;
+    }
+
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

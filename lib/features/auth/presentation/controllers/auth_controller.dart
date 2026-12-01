@@ -44,6 +44,7 @@ class AuthController extends GetxController {
 
   /// Sign In with Email & Password
   Future<void> signIn(String email, String password) async {
+    if (isLoading.value) return; // Ignore repeated taps while a request is running
     isLoading.value = true;
     errorMessage.value = '';
     try {
@@ -77,10 +78,11 @@ class AuthController extends GetxController {
     required UserRole role,
     PartnerType? partnerType,
   }) async {
+    if (isLoading.value) return; // Ignore repeated taps while a request is running
     isLoading.value = true;
     errorMessage.value = '';
     try {
-      final user = await _authRepository.signUpWithEmailPassword(
+      await _authRepository.signUpWithEmailPassword(
         email: email,
         password: password,
         fullName: fullName,
@@ -88,11 +90,22 @@ class AuthController extends GetxController {
         role: role,
         partnerType: partnerType,
       );
-      _currentUser.value = user;
 
-      // Navigate to Email Verification Screen immediately
-      Get.offAllNamed(AppRoutes.verifyEmail);
-      _startResendCooldown();
+      // Firebase signs the new user in automatically; sign out so they log in
+      // themselves (the login flow sends unverified users to email verification).
+      await _authRepository.signOut();
+      _currentUser.value = null;
+
+      Get.offAllNamed(AppRoutes.login);
+      Get.snackbar(
+        'Account Created',
+        'We sent a verification link to $email. Verify your email, then sign in.',
+        snackPosition: SnackPosition.BOTTOM,
+        backgroundColor: Colors.green.shade100,
+        colorText: Colors.green.shade900,
+        margin: const EdgeInsets.all(16),
+        duration: const Duration(seconds: 5),
+      );
     } catch (e) {
       errorMessage.value = e.toString();
       Get.snackbar(

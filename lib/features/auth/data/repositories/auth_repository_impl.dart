@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import '../../domain/contracts/auth_repository.dart';
 import '../../domain/entities/auth_user.dart';
 import '../models/auth_user_dto.dart';
@@ -239,11 +240,17 @@ class AuthRepositoryImpl implements AuthRepository {
         createdAt: DateTime.now(),
       );
 
-      // Persist in Firestore
-      await _db
-          .collection(FirestorePaths.users)
-          .doc(fbUser.uid)
-          .set(AuthUserDto.toFirestoreMap(newUser));
+      // Persist profile in Firestore. The Firebase Auth account already exists at
+      // this point, so a profile write failure (e.g. restrictive security rules)
+      // must not be reported as a failed registration.
+      try {
+        await _db
+            .collection(FirestorePaths.users)
+            .doc(fbUser.uid)
+            .set(AuthUserDto.toFirestoreMap(newUser));
+      } catch (e) {
+        debugPrint('[AuthRepository] Profile save failed for ${fbUser.uid}: $e');
+      }
 
       _cachedUser = newUser;
       return newUser;

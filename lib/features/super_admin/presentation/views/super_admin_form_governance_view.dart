@@ -8,6 +8,7 @@ import 'package:carfixzi/shared/widgets/carfixzi_text_field.dart';
 import 'package:carfixzi/features/partner/domain/entities/form_field_config.dart';
 import 'package:carfixzi/features/partner/presentation/controllers/form_builder_controller.dart';
 import 'package:carfixzi/features/auth/presentation/controllers/auth_controller.dart';
+import 'publish_schema_review_view.dart';
 
 /// Super Admin Exclusive: Workshop Form Field Retirement & Governance
 /// Complies with Section 4.2A, FR-28 & FR-29:
@@ -110,8 +111,6 @@ class _SuperAdminFormGovernanceViewState extends State<SuperAdminFormGovernanceV
 
   @override
   Widget build(BuildContext context) {
-    final authCtrl = Get.find<AuthController>();
-
     return Scaffold(
       backgroundColor: AppColors.surface,
       appBar: AppBar(
@@ -129,21 +128,30 @@ class _SuperAdminFormGovernanceViewState extends State<SuperAdminFormGovernanceV
               ),
             ),
             const SizedBox(width: 12),
-            Text('Form Schema Governance & Retirement', style: AppTypography.headlineSmall),
+            Flexible(
+              child: Text(
+                'Form Schema Governance & Retirement',
+                style: AppTypography.headlineSmall,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           ],
         ),
         actions: [
           Obx(
-            () => ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.accentGold,
-                foregroundColor: AppColors.darkSlate,
+            () => Tooltip(
+              message: 'Review changes and make this field list the official form for new workshops',
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.accentGold,
+                  foregroundColor: AppColors.darkSlate,
+                ),
+                icon: const Icon(Icons.publish_rounded, size: 20),
+                label: Text(_controller.isLoading.value ? 'Publishing...' : 'Publish Schema'),
+                onPressed: _controller.isLoading.value
+                    ? null
+                    : () => Get.to(() => const PublishSchemaReviewView()),
               ),
-              icon: const Icon(Icons.publish_rounded, size: 20),
-              label: Text(_controller.isLoading.value ? 'Publishing...' : 'Publish Schema'),
-              onPressed: _controller.isLoading.value
-                  ? null
-                  : () => _controller.publishNewVersion(authCtrl.user?.uid ?? 'super_admin_root'),
             ),
           ),
           const SizedBox(width: 16),
@@ -158,6 +166,15 @@ class _SuperAdminFormGovernanceViewState extends State<SuperAdminFormGovernanceV
               Text(
                 'Active & Configured Registration Fields',
                 style: AppTypography.headlineSmall.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              Obx(
+                () => Text(
+                  'These are the fields workshops fill in when they register. '
+                  'Live form version: ${_controller.currentVersion.value.versionId}. '
+                  'Use "Publish Schema" to review your changes and make them live.',
+                  style: AppTypography.bodySmall.copyWith(color: AppColors.outline),
+                ),
               ),
               const SizedBox(height: 12),
 
