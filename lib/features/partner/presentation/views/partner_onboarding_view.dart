@@ -10,6 +10,7 @@ import 'package:carfixzi/shared/widgets/carfixzi_card.dart';
 import 'package:carfixzi/shared/widgets/carfixzi_button.dart';
 import 'package:carfixzi/shared/widgets/carfixzi_text_field.dart';
 import 'package:carfixzi/shared/widgets/status_badge.dart';
+import 'package:carfixzi/shared/widgets/document_sample_preview.dart';
 import 'package:carfixzi/app/routes/app_routes.dart';
 import 'package:carfixzi/core/services/media_upload_service.dart';
 import 'package:carfixzi/shared/widgets/osm_location_picker.dart';
@@ -45,6 +46,12 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
   bool _isResubmission = false;
   String? _reviewNote;
 
+  /// Documents rejected by an admin (fieldId -> reason). When not empty the form
+  /// only asks for these documents again.
+  final Map<String, String> _rejectedDocs = {};
+  final Map<String, String> _originalMedia = {};
+  bool get _isFixMode => _rejectedDocs.isNotEmpty;
+
   @override
   void initState() {
     super.initState();
@@ -54,11 +61,16 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
       _formCtrl = Get.find<FormBuilderController>();
     }
 
+    _init();
+  }
+
+  Future<void> _init() async {
+    await _formCtrl.ready; // Use the live published form
     // Initialize controllers for active fields
     for (var f in _formCtrl.currentVersion.value.activeFields) {
       _controllers[f.fieldId] = TextEditingController();
     }
-    _loadExistingApplication();
+    await _loadExistingApplication();
   }
 
   /// Pre-fills the form when the partner is editing an application they already submitted.
@@ -84,14 +96,38 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
           } else if (value.isNotEmpty) {
             _controllers.putIfAbsent(f.fieldId, () => TextEditingController()).text = value;
           }
-          final url = (media[f.fieldId] as Map<String, dynamic>?)?['url'] as String?;
-          if (url != null && url.isNotEmpty) _uploadedMedia[f.fieldId] = url;
+          final entry = media[f.fieldId] as Map<String, dynamic>?;
+          final url = entry?['url'] as String?;
+          if (url != null && url.isNotEmpty) {
+            _uploadedMedia[f.fieldId] = url;
+            _originalMedia[f.fieldId] = url;
+          }
+          if (data['status'] == 'Changes Required' && entry?['status'] == 'rejected') {
+            _rejectedDocs[f.fieldId] = (entry?['rejectionReason'] as String?) ?? 'Please upload this document again.';
+          }
         }
       });
     } catch (e) {
       debugPrint('[PartnerOnboarding] Could not load existing application: $e');
     } finally {
       if (mounted) setState(() => _loadingExisting = false);
+    }
+  }
+
+  DocumentSampleKind? _sampleKindFor(FormFieldType type) {
+    switch (type) {
+      case FormFieldType.businessPhoto:
+        return DocumentSampleKind.storefront;
+      case FormFieldType.cnicFront:
+        return DocumentSampleKind.cnicFront;
+      case FormFieldType.cnicBack:
+        return DocumentSampleKind.cnicBack;
+      case FormFieldType.taxReturn:
+        return DocumentSampleKind.taxReturn;
+      case FormFieldType.liveSelfie:
+        return DocumentSampleKind.selfie;
+      default:
+        return null;
     }
   }
 
@@ -235,7 +271,58 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
     }
   }
 
+  /// Re-upload mode: only the rejected documents are sent back for review.
+  Future<void> _submitRejectedDocuments() async {
+    final notReplaced = _rejectedDocs.keys.where((id) => _uploadedMedia[id] == _originalMedia[id]).toList();
+    if (notReplaced.isNotEmpty) {
+      final labels = _formCtrl.currentVersion.value.activeFields
+          .where((f) => notReplaced.contains(f.fieldId))
+          .map((f) => f.label)
+          .join(', ');
+      Get.snackbar('Upload New Documents', 'Please upload a new file for: $labels',
+          snackPosition: SnackPosition.BOTTOM, backgroundColor: Colors.red.shade100, colorText: Colors.red.shade900);
+      return;
+    }
+    setState(() => _isSubmitting = true);
+    try {
+      final uid = FirebaseAuth.instance.currentUser!.uid;
+      final fields = {for (final f in _formCtrl.currentVersion.value.activeFields) f.fieldId: f};
+      final update = <String, dynamic>{
+        'status': 'Pending Review',
+        'rejectedFields': [],
+        'reviewNote': null,
+        'resubmission': true,
+        'submittedAt': FieldValue.serverTimestamp(),
+      };
+      for (final id in _rejectedDocs.keys) {
+        final f = fields[id];
+        update['media.$id'] = {
+          'label': f?.label ?? id,
+          'type': f?.type.name ?? '',
+          'url': _uploadedMedia[id],
+          'order': f?.order ?? 0,
+          'status': 'pending',
+        };
+      }
+      await FirebaseFirestore.instance.collection(FirestorePaths.partnerApplications).doc(uid).update(update);
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      Get.offNamed(AppRoutes.partnerReviewStatus);
+      Get.snackbar('Documents Resubmitted', 'Thank you! Our admins will review your new documents.',
+          snackPosition: SnackPosition.BOTTOM, backgroundColor: AppColors.successContainer, colorText: AppColors.success);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      Get.snackbar('Submission Failed', 'Could not resubmit: $e',
+          snackPosition: SnackPosition.BOTTOM, backgroundColor: AppColors.errorContainer, colorText: AppColors.error);
+    }
+  }
+
   void _handleSubmit() {
+    if (_isFixMode) {
+      _submitRejectedDocuments();
+      return;
+    }
     if (_formKey.currentState?.validate() ?? false) {
       // Validate mandatory verification uploads
       final activeFields = _formCtrl.currentVersion.value.activeFields;
@@ -339,13 +426,17 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
 
   @override
   Widget build(BuildContext context) {
-    final activeFields = _formCtrl.currentVersion.value.activeFields;
+    final allFields = _formCtrl.currentVersion.value.activeFields;
+    final activeFields = _isFixMode ? allFields.where((f) => _rejectedDocs.containsKey(f.fieldId)).toList() : allFields;
     final schemaVer = _formCtrl.currentVersion.value.versionId;
 
     return Scaffold(
       backgroundColor: AppColors.surface,
       appBar: AppBar(
-        title: Text(_isResubmission ? 'Edit Application' : 'Workshop Onboarding', style: AppTypography.headlineSmall),
+        title: Text(
+          _isFixMode ? 'Re-upload Documents' : (_isResubmission ? 'Edit Application' : 'Workshop Onboarding'),
+          style: AppTypography.headlineSmall,
+        ),
         centerTitle: true,
       ),
       body: SafeArea(
@@ -387,6 +478,31 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
                   'Submit your official business credentials. Documents are protected and reviewed solely by authorized platform administrators.',
                   style: AppTypography.bodySmall,
                 ),
+                if (_isFixMode) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: AppColors.errorContainer, borderRadius: BorderRadius.circular(8)),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Only ${_rejectedDocs.length} document${_rejectedDocs.length == 1 ? '' : 's'} need${_rejectedDocs.length == 1 ? 's' : ''} to be uploaded again:',
+                          style: AppTypography.labelMedium.copyWith(color: AppColors.error, fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 6),
+                        ...allFields.where((f) => _rejectedDocs.containsKey(f.fieldId)).map((f) => Padding(
+                              padding: const EdgeInsets.only(bottom: 2),
+                              child: Text('• ${f.label}: ${_rejectedDocs[f.fieldId]}',
+                                  style: AppTypography.bodySmall.copyWith(color: AppColors.darkSlate)),
+                            )),
+                        const SizedBox(height: 4),
+                        Text('Your other documents were accepted.', style: AppTypography.bodySmall),
+                      ],
+                    ),
+                  ),
+                ],
                 if (_reviewNote != null) ...[
                   const SizedBox(height: 12),
                   Container(
@@ -414,7 +530,9 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
 
                 // Submit Button
                 CarfixziButton(
-                  text: _isResubmission ? 'Save & Resubmit for Review' : 'Submit Application for Review',
+                  text: _isFixMode
+                      ? 'Resubmit ${_rejectedDocs.length} Document${_rejectedDocs.length == 1 ? '' : 's'}'
+                      : (_isResubmission ? 'Save & Resubmit for Review' : 'Submit Application for Review'),
                   icon: Icons.send_rounded,
                   isLoading: _isSubmitting || _uploadingFields.isNotEmpty,
                   onPressed: _handleSubmit,
@@ -570,7 +688,7 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
                   ],
                 ],
               )
-            else
+            else ...[
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(double.infinity, 44),
@@ -587,6 +705,9 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
                 ),
                 onPressed: () => _handleMediaUpload(field.fieldId, field.label, field.type),
               ),
+              if (field.lockedByPolicy && _sampleKindFor(field.type) != null)
+                DocumentSamplePreview(kind: _sampleKindFor(field.type)!),
+            ],
           ],
         ),
       );

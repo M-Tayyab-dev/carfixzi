@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import '../../domain/entities/chat_message.dart';
 import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/constants/app_constants.dart';
+import '../../data/live_platform_context.dart';
 import '../../../../core/constants/app_secrets.dart';
 import '../../../auth/domain/contracts/auth_repository.dart';
 
@@ -68,21 +69,8 @@ class AiChatController extends GetxController {
     actions.add(const SuggestedAction(label: '📅 Confirm & Book Service', route: '/customer/booking'));
     actions.add(const SuggestedAction(label: '📍 Select Workshop in Sahiwal', route: '/customer/workshops'));
 
-    // 0. Questions about who built the app / which AI it is get the official answer.
-    if (AppConstants.isCreditsQuestion(text)) {
-      messages.add(
-        ChatMessage(
-          id: DateTime.now().millisecondsSinceEpoch.toString(),
-          text: AppConstants.aiCreditsAnswer,
-          isUser: false,
-          timestamp: DateTime.now(),
-        ),
-      );
-      isLoading.value = false;
-      return;
-    }
-
-    // 1. First attempt direct Groq Cloud API
+    // 1. Every question goes to the Groq AI model (identity and project facts are
+    //    in the system prompt, so no fixed answers are needed).
     try {
       final groqResponse = await _queryGroq(text.trim());
       if (groqResponse != null && groqResponse.isNotEmpty) {
@@ -163,6 +151,7 @@ class AiChatController extends GetxController {
 
   Future<String?> _queryGroq(String userPrompt) async {
     final uri = Uri.parse(AppSecrets.groqApiUrl);
+    final liveData = await LivePlatformContext.load();
     final response = await http
         .post(
           uri,
@@ -176,18 +165,21 @@ class AiChatController extends GetxController {
               {
                 'role': 'system',
                 'content':
-                    'You are CARFIXZI AI Assistant, the official intelligent automotive specialist for the CARFIXZI platform in Sahiwal, Pakistan. '
-                    'You provide clear, accurate, concise, and helpful guidance for car and bike owners regarding: '
-                    '1. Certified workshop repairs and diagnostics in Sahiwal (Apex GT Motorwerks, Royal Auto Detailing Hub, PakWheels Express Bay). '
-                    '2. Doorstep mobile car and bike wash procedures and pricing (starting from Rs 800). '
-                    '3. Emergency roadside mobile mechanic services (battery jumpstart Rs 1,200, tyre change Rs 1,500). '
-                    '4. Genuine auto parts marketplace pricing in PKR (brake pads Rs 2,400-5,500, oil filters Rs 350-800, air filters Rs 450-1,200). '
-                    '5. Transparent cash-on-delivery settlement policy (pay after service inspection). '
-                    '6. Service booking guidance - help customers choose the right service and workshop. '
-                    '7. Vehicle troubleshooting - diagnose common issues and recommend appropriate services. '
-                    'When users ask about booking a service, provide workshop options with estimated pricing and ask if they want to proceed. '
-                    'Be polite, friendly, and practical. Use formatting with bullet points where appropriate. Always mention prices in PKR. '
-                    '${AppConstants.aiIdentityRules}',
+                    'You are CARFIXZI AI Assistant, the official automotive expert of the CARFIXZI platform serving car and bike owners across Pakistan '
+                    '(Sahiwal is the first pilot city, but answer for any city in Pakistan). '
+                    'Help with: workshop repairs and diagnostics, doorstep car and bike wash, emergency roadside mechanics, '
+                    'genuine spare parts and their prices in PKR, cash-on-service payments (pay after the job is inspected), '
+                    'choosing the right service and workshop, and troubleshooting vehicle problems. '
+                    'How to answer: 1) First use the live CARFIXZI data below when it is relevant, and name the matching workshops, services and prices. '
+                    '2) If the CARFIXZI data does not cover the question (another city, a part or service not listed, general car advice), '
+                    'still give a complete helpful answer from your own automotive knowledge, with typical Pakistani market prices in PKR, '
+                    'and say that those are general estimates and the workshop will confirm the final price. Never refuse just because data is missing. '
+                    'When users want to book, suggest suitable workshops or services and ask if they want to proceed. '
+                    'Be polite, friendly and practical. Use short paragraphs and bullet points. Always mention prices in PKR. '
+                    'Pilot reference prices: doorstep wash from Rs 800, battery jumpstart Rs 1,200, tyre change Rs 1,500, '
+                    'brake pads Rs 2,400-5,500, oil filters Rs 350-800, air filters Rs 450-1,200. '
+                    '${AppConstants.aiIdentityRules}'
+                    '${liveData.isEmpty ? '' : '\n\nLive CARFIXZI workshops, services and spare parts:\n$liveData'}',
               },
               {
                 'role': 'user',
@@ -223,7 +215,8 @@ class AiChatController extends GetxController {
               'messages': [
                 {
                   'role': 'system',
-                  'content': 'You are CARFIXZI AI Assistant for automotive services in Sahiwal, Pakistan. '
+                  'content': 'You are CARFIXZI AI Assistant for automotive services across Pakistan. '
+                      'Answer from your own automotive knowledge when you have no CARFIXZI data, with prices in PKR. '
                       '${AppConstants.aiIdentityRules}',
                 },
                 {

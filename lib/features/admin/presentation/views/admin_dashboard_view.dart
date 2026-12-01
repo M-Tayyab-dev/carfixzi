@@ -5,6 +5,7 @@ import '../../../../theme/app_typography.dart';
 import '../../../../shared/widgets/carfixzi_card.dart';
 import '../../../../shared/widgets/status_badge.dart';
 import '../../../../app/routes/app_routes.dart';
+import '../../../../shared/widgets/admin_action_card.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 
 /// D23: Admin Manager Dashboard (Responsive Web / Desktop)
@@ -68,6 +69,11 @@ class AdminDashboardView extends StatelessWidget {
             onPressed: () => Get.toNamed(AppRoutes.adminAiAssistant),
           ),
           IconButton(
+            tooltip: 'Workshops',
+            icon: const Icon(Icons.store_mall_directory_outlined, color: AppColors.primaryContainer),
+            onPressed: () => Get.toNamed(AppRoutes.adminWorkshops),
+          ),
+          IconButton(
             tooltip: 'Sign Out',
             icon: const Icon(Icons.logout_rounded),
             onPressed: () => authCtrl.signOut(),
@@ -110,7 +116,7 @@ class AdminDashboardView extends StatelessWidget {
                       subtitle: 'Live in pilot city',
                       color: AppColors.success,
                       icon: Icons.verified_outlined,
-                      onTap: () {},
+                      onTap: () => Get.toNamed(AppRoutes.adminWorkshops),
                     ),
                   ] else ...[
                     Row(
@@ -228,6 +234,39 @@ class AdminDashboardView extends StatelessWidget {
                             ],
                           ),
                   ),
+
+              // Workshops & Partners
+              const SizedBox(height: 28),
+              Text(
+                'Workshops & Partners',
+                style: AppTypography.headlineSmall.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: AdminActionCard(
+                      icon: Icons.store_mall_directory_outlined,
+                      title: isMobile ? 'Workshops' : 'Workshop Directory',
+                      subtitle: isMobile
+                          ? 'View, add, revoke access'
+                          : 'View, add, edit, publish or revoke workshops',
+                      ctaText: isMobile ? 'Workshops' : 'Manage Workshops',
+                      onTap: () => Get.toNamed(AppRoutes.adminWorkshops),
+                    ),
+                  ),
+                  SizedBox(width: isMobile ? 12 : 16),
+                  Expanded(
+                    child: AdminActionCard(
+                      icon: Icons.assignment_turned_in_outlined,
+                      title: isMobile ? 'Applications' : 'Workshop Applications',
+                      subtitle: isMobile ? 'Review documents' : 'Review CNIC, NTN, bank & photo documents',
+                      ctaText: isMobile ? 'Review' : 'Review Documents',
+                      onTap: () => Get.toNamed(AppRoutes.adminVerifications),
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 28),
 
               // Pending Verification Queue Section

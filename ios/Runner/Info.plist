@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSCameraUsageDescription</key>
+	<string>CARFIXZI uses the camera to take your live profile photo and photos of your vehicle and documents.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>CARFIXZI lets you choose photos of your vehicle and documents from your library.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>CARFIXZI saves your receipts to your Photos.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

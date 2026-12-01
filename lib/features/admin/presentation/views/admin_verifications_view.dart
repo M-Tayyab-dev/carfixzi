@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/firestore_paths.dart';
+import '../../../../core/services/notification_email_service.dart';
 import '../../../../theme/app_colors.dart';
 import '../../../../theme/app_typography.dart';
 import '../../../../shared/widgets/carfixzi_card.dart';
@@ -83,6 +84,8 @@ class _SubmittedDocument {
   final String type;
   final String url;
   final int order;
+  final String status; // pending | accepted | rejected
+  final String? rejectionReason;
 
   const _SubmittedDocument({
     required this.fieldId,
@@ -90,7 +93,12 @@ class _SubmittedDocument {
     required this.type,
     required this.url,
     required this.order,
+    this.status = 'pending',
+    this.rejectionReason,
   });
+
+  bool get isRejected => status == 'rejected';
+  bool get isAccepted => status == 'accepted';
 
   bool get isPdf => type == 'taxReturn' || url.toLowerCase().split('?').first.endsWith('.pdf') || url.contains('/raw/upload/');
 }
@@ -113,6 +121,8 @@ class _PartnerApplication {
   final String status;
   final String? reviewNote;
   final DateTime? submittedAt;
+  final String? reviewedByEmail;
+  final DateTime? reviewedAt;
   final List<_SubmittedDocument> documents;
   final List<_SubmittedAnswer> answers;
   final DocumentReference<Map<String, dynamic>> ref;
@@ -127,13 +137,15 @@ class _PartnerApplication {
     required this.status,
     required this.reviewNote,
     required this.submittedAt,
+    required this.reviewedByEmail,
+    required this.reviewedAt,
     required this.documents,
     required this.answers,
     required this.ref,
   });
 
-  factory _PartnerApplication.fromDoc(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
-    final data = doc.data();
+  factory _PartnerApplication.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data() ?? {};
 
     final media = (data['media'] as Map<String, dynamic>?) ?? {};
     final documents = media.entries.map((e) {
@@ -144,6 +156,8 @@ class _PartnerApplication {
         type: (m['type'] as String?) ?? '',
         url: (m['url'] as String?) ?? '',
         order: (m['order'] as num?)?.toInt() ?? 0,
+        status: (m['status'] as String?) ?? 'pending',
+        rejectionReason: m['rejectionReason'] as String?,
       );
     }).where((d) => d.url.isNotEmpty).toList()
       ..sort((a, b) => a.order.compareTo(b.order));
@@ -171,6 +185,8 @@ class _PartnerApplication {
       status: (data['status'] as String?) ?? 'Pending Review',
       reviewNote: data['reviewNote'] as String?,
       submittedAt: (data['submittedAt'] as Timestamp?)?.toDate(),
+      reviewedByEmail: data['reviewedByEmail'] as String?,
+      reviewedAt: (data['reviewedAt'] as Timestamp?)?.toDate(),
       documents: documents,
       answers: answers,
       ref: doc.reference,
@@ -245,11 +261,27 @@ class _ApplicationCard extends StatelessWidget {
               const Icon(Icons.attach_file_rounded, size: 16, color: AppColors.outline),
               const SizedBox(width: 4),
               Text(
-                '${app.documents.length} document${app.documents.length == 1 ? '' : 's'} submitted',
+                '${app.documents.length} document${app.documents.length == 1 ? '' : 's'} submitted'
+                '${app.documents.any((d) => d.isRejected) ? ' · ${app.documents.where((d) => d.isRejected).length} rejected' : ''}',
                 style: AppTypography.bodySmall.copyWith(color: AppColors.outline),
               ),
             ],
           ),
+          if (app.reviewedByEmail != null && app.status != 'Pending Review') ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                const Icon(Icons.verified_user_outlined, size: 16, color: AppColors.outline),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    '${app.status == 'Approved' ? 'Approved' : 'Reviewed'} by ${app.reviewedByEmail} on ${_formatDate(app.reviewedAt)}',
+                    style: AppTypography.bodySmall.copyWith(color: AppColors.outline),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 12),
           Wrap(
             alignment: WrapAlignment.spaceBetween,
@@ -297,6 +329,57 @@ class _ApplicationReviewPage extends StatefulWidget {
 class _ApplicationReviewPageState extends State<_ApplicationReviewPage> {
   late final TextEditingController _noteCtrl = TextEditingController(text: widget.app.reviewNote ?? '');
   bool _saving = false;
+  late _PartnerApplication _app = widget.app;
+
+  /// Accept or reject one document. Rejected documents are the only ones the
+  /// workshop has to re-upload.
+  Future<void> _reviewDocument(_SubmittedDocument doc, {required bool accept}) async {
+    String? reason;
+    if (!accept) {
+      final reasonCtrl = TextEditingController(text: doc.rejectionReason ?? '');
+      reason = await Get.dialog<String>(
+        AlertDialog(
+          title: Text('Reject ${doc.label}?'),
+          content: SizedBox(
+            width: 420,
+            child: TextField(
+              controller: reasonCtrl,
+              autofocus: true,
+              maxLines: 3,
+              decoration: InputDecoration(
+                labelText: 'What is wrong with this document?',
+                hintText: 'e.g. Photo is blurry, CNIC number not readable',
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Get.back(), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.error, foregroundColor: Colors.white),
+              onPressed: () {
+                final text = reasonCtrl.text.trim();
+                if (text.isNotEmpty) Get.back(result: text);
+              },
+              child: const Text('Reject Document'),
+            ),
+          ],
+        ),
+      );
+      if (reason == null) return;
+    }
+    final reviewer = FirebaseAuth.instance.currentUser;
+    try {
+      await _app.ref.update({
+        'media.${doc.fieldId}.status': accept ? 'accepted' : 'rejected',
+        'media.${doc.fieldId}.rejectionReason': accept ? null : reason,
+        'media.${doc.fieldId}.reviewedByEmail': reviewer?.email,
+        'media.${doc.fieldId}.reviewedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (e) {
+      Get.snackbar('Update failed', '$e', snackPosition: SnackPosition.BOTTOM);
+    }
+  }
 
   @override
   void dispose() {
@@ -305,7 +388,24 @@ class _ApplicationReviewPageState extends State<_ApplicationReviewPage> {
   }
 
   Future<void> _decide(String status) async {
-    if (status != 'Approved' && _noteCtrl.text.trim().isEmpty) {
+    final rejectedDocs = _app.documents.where((d) => d.isRejected).toList();
+    if (status == 'Approved' && rejectedDocs.isNotEmpty) {
+      Get.snackbar(
+        'Rejected Documents',
+        'Accept or send back the rejected documents before approving this workshop.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return;
+    }
+    if (status == 'Changes Required' && rejectedDocs.isEmpty && _noteCtrl.text.trim().isEmpty) {
+      Get.snackbar(
+        'Nothing To Fix',
+        'Reject at least one document (or write a note) before requesting changes.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return;
+    }
+    if (status == 'Rejected' && _noteCtrl.text.trim().isEmpty) {
       Get.snackbar(
         'Note Required',
         'Please write a note so the workshop knows what to fix or why it was declined.',
@@ -317,15 +417,16 @@ class _ApplicationReviewPageState extends State<_ApplicationReviewPage> {
     try {
       final reviewer = FirebaseAuth.instance.currentUser;
       final batch = FirebaseFirestore.instance.batch();
-      batch.update(widget.app.ref, {
+      batch.update(_app.ref, {
         'status': status,
+        'rejectedFields': status == 'Changes Required' ? rejectedDocs.map((d) => d.fieldId).toList() : [],
         'reviewNote': _noteCtrl.text.trim(),
         'reviewedBy': reviewer?.uid,
         'reviewedByEmail': reviewer?.email,
         'reviewedAt': FieldValue.serverTimestamp(),
       });
       // Keep the workshop's own account in sync so login routes it correctly.
-      final ownerUid = widget.app.ownerUid;
+      final ownerUid = _app.ownerUid;
       if (ownerUid != null) {
         final partnerStatus = switch (status) {
           'Approved' => 'approved',
@@ -342,21 +443,48 @@ class _ApplicationReviewPageState extends State<_ApplicationReviewPage> {
             FirebaseFirestore.instance.collection(FirestorePaths.partners).doc(ownerUid),
             {
               'partnerId': ownerUid,
-              'name': widget.app.businessName,
-              'address': widget.app.businessAddress,
-              'phone': widget.app.contactPhone,
+              'name': _app.businessName,
+              'address': _app.businessAddress,
+              'phone': _app.contactPhone,
+              'ownerUid': ownerUid,
+              'ownerEmail': _app.ownerEmail,
               'published': true,
               'approvedAt': FieldValue.serverTimestamp(),
+              'approvedByEmail': reviewer?.email,
             },
             SetOptions(merge: true),
           );
         }
       }
       await batch.commit();
+
+      // Tell the workshop owner by email.
+      var emailed = false;
+      final ownerEmail = _app.ownerEmail;
+      if (ownerEmail != null && ownerEmail.isNotEmpty) {
+        emailed = status == 'Changes Required' && rejectedDocs.isNotEmpty
+            ? await NotificationEmailService.sendDocumentsRejected(
+                toEmail: ownerEmail,
+                businessName: _app.businessName,
+                rejectedDocs: {for (final d in rejectedDocs) d.label: d.rejectionReason ?? 'Please upload again'},
+                note: _noteCtrl.text.trim(),
+              )
+            : await NotificationEmailService.sendDecision(
+                toEmail: ownerEmail,
+                businessName: _app.businessName,
+                status: status,
+                note: _noteCtrl.text.trim(),
+              );
+      }
+      if (!emailed) {
+        Get.snackbar('Email Not Sent',
+            'The decision was saved, but the email could not be queued. Please check the Firestore rules.',
+            snackPosition: SnackPosition.TOP, duration: const Duration(seconds: 5));
+      }
       Get.back();
       Get.snackbar(
         status == 'Approved' ? 'Partner Approved' : status == 'Changes Required' ? 'Changes Requested' : 'Application Rejected',
-        '${widget.app.businessName} marked as $status.',
+        '${_app.businessName} marked as $status.',
         snackPosition: SnackPosition.BOTTOM,
         backgroundColor: status == 'Approved' ? AppColors.successContainer : AppColors.errorContainer,
         colorText: status == 'Approved' ? AppColors.success : AppColors.error,
@@ -369,8 +497,17 @@ class _ApplicationReviewPageState extends State<_ApplicationReviewPage> {
 
   @override
   Widget build(BuildContext context) {
-    final app = widget.app;
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: widget.app.ref.snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasData && snapshot.data!.exists) _app = _PartnerApplication.fromDoc(snapshot.data!);
+        return _buildPage(context, _app);
+      },
+    );
+  }
 
+  Widget _buildPage(BuildContext context, _PartnerApplication app) {
+    final rejectedCount = app.documents.where((d) => d.isRejected).length;
     return Scaffold(
       backgroundColor: AppColors.surface,
       appBar: AppBar(
@@ -400,13 +537,22 @@ class _ApplicationReviewPageState extends State<_ApplicationReviewPage> {
                       ...app.answers.map((a) => _DetailRow(label: a.label, value: a.value)),
                       if (app.ownerEmail != null) _DetailRow(label: 'Account Email', value: app.ownerEmail!),
                       _DetailRow(label: 'Submitted', value: _formatDate(app.submittedAt)),
+                      if (app.reviewedByEmail != null)
+                        _DetailRow(
+                          label: app.status == 'Approved' ? 'Approved by' : 'Last reviewed by',
+                          value: '${app.reviewedByEmail} · ${_formatDate(app.reviewedAt)}',
+                        ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 16),
                 Text('Submitted Documents',
                     style: AppTypography.headlineSmall.copyWith(fontWeight: FontWeight.w700)),
-                Text('Tap a document to view it full size.', style: AppTypography.bodySmall),
+                Text(
+                  'Tap a document to view it full size. Accept each correct document and reject any that are wrong — '
+                  'the workshop only re-uploads the rejected ones.',
+                  style: AppTypography.bodySmall,
+                ),
                 const SizedBox(height: 12),
                 if (app.documents.isEmpty)
                   Text('No documents were attached to this application.',
@@ -420,7 +566,14 @@ class _ApplicationReviewPageState extends State<_ApplicationReviewPage> {
                         spacing: 12,
                         runSpacing: 12,
                         children: app.documents
-                            .map((d) => SizedBox(width: itemWidth, child: _DocumentTile(doc: d)))
+                            .map((d) => SizedBox(
+                                  width: itemWidth,
+                                  child: _DocumentTile(
+                                    doc: d,
+                                    onAccept: () => _reviewDocument(d, accept: true),
+                                    onReject: () => _reviewDocument(d, accept: false),
+                                  ),
+                                ))
                             .toList(),
                       );
                     },
@@ -454,7 +607,7 @@ class _ApplicationReviewPageState extends State<_ApplicationReviewPage> {
                       ),
                     ),
                     SizedBox(
-                      width: 200,
+                      width: 260,
                       child: OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
                           foregroundColor: AppColors.primaryContainer,
@@ -462,7 +615,7 @@ class _ApplicationReviewPageState extends State<_ApplicationReviewPage> {
                           minimumSize: const Size(0, 46),
                         ),
                         icon: const Icon(Icons.edit_note_rounded),
-                        label: const Text('Request Changes'),
+                        label: Text(rejectedCount > 0 ? 'Send Back ($rejectedCount to re-upload)' : 'Request Changes'),
                         onPressed: _saving ? null : () => _decide('Changes Required'),
                       ),
                     ),
@@ -528,8 +681,10 @@ class _DetailRow extends StatelessWidget {
 
 class _DocumentTile extends StatelessWidget {
   final _SubmittedDocument doc;
+  final VoidCallback onAccept;
+  final VoidCallback onReject;
 
-  const _DocumentTile({required this.doc});
+  const _DocumentTile({required this.doc, required this.onAccept, required this.onReject});
 
   void _open() {
     if (doc.isPdf) {
@@ -555,8 +710,20 @@ class _DocumentTile extends StatelessWidget {
                     style: AppTypography.labelMedium.copyWith(fontWeight: FontWeight.w700),
                     overflow: TextOverflow.ellipsis),
               ),
+              StatusBadge(
+                label: doc.isAccepted ? 'ACCEPTED' : doc.isRejected ? 'REJECTED' : 'TO REVIEW',
+                variant: doc.isAccepted
+                    ? StatusBadgeVariant.success
+                    : doc.isRejected
+                        ? StatusBadgeVariant.error
+                        : StatusBadgeVariant.warning,
+              ),
             ],
           ),
+          if (doc.isRejected && doc.rejectionReason != null) ...[
+            const SizedBox(height: 6),
+            Text('Reason: ${doc.rejectionReason}', style: AppTypography.bodySmall.copyWith(color: AppColors.error)),
+          ],
           const SizedBox(height: 10),
           InkWell(
             onTap: _open,
@@ -594,13 +761,28 @@ class _DocumentTile extends StatelessWidget {
               ),
             ),
           ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              icon: const Icon(Icons.open_in_new_rounded, size: 16),
-              label: const Text('Open original'),
-              onPressed: () => _openExternally(doc.url),
-            ),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 4,
+            children: [
+              TextButton.icon(
+                icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                label: const Text('Open'),
+                onPressed: () => _openExternally(doc.url),
+              ),
+              TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: AppColors.success),
+                icon: const Icon(Icons.check_circle_outline_rounded, size: 16),
+                label: const Text('Accept'),
+                onPressed: doc.isAccepted ? null : onAccept,
+              ),
+              TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: AppColors.error),
+                icon: const Icon(Icons.cancel_outlined, size: 16),
+                label: Text(doc.isRejected ? 'Edit Reason' : 'Reject'),
+                onPressed: onReject,
+              ),
+            ],
           ),
         ],
       ),

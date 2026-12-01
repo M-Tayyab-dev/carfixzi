@@ -1,10 +1,10 @@
-import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
+import 'package:cross_file/cross_file.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:gal/gal.dart';
 import 'package:get/get.dart';
-import 'package:path_provider/path_provider.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_typography.dart';
 import '../../core/utils/currency_utils.dart';
@@ -107,36 +107,24 @@ class _CarfixziReceiptDialogState extends State<CarfixziReceiptDialog> {
       final bytes = byteData.buffer.asUint8List();
       final fileName = 'CARFIXZI_${widget.receiptNumber}_${DateTime.now().millisecondsSinceEpoch}.png';
 
-      // 1. Try public Pictures directory on Android so user sees it in Gallery
-      Directory? targetDir;
-      try {
-        final publicPictures = Directory('/storage/emulated/0/Pictures/CARFIXZI');
-        if (!await publicPictures.exists()) {
-          await publicPictures.create(recursive: true);
-        }
-        targetDir = publicPictures;
-      } catch (_) {
-        // Fallback to Documents directory
-        try {
-          final docs = await getApplicationDocumentsDirectory();
-          final carfixziDir = Directory('${docs.path}/CARFIXZI_Receipts');
-          if (!await carfixziDir.exists()) {
-            await carfixziDir.create(recursive: true);
+      if (kIsWeb) {
+        // Browser: download the image file.
+        await XFile.fromData(bytes, mimeType: 'image/png', name: fileName).saveTo(fileName);
+      } else {
+        // Phone: save into the Photos / Gallery app, in a "CARFIXZI" album.
+        if (!await Gal.hasPermission(toAlbum: true)) {
+          final granted = await Gal.requestPermission(toAlbum: true);
+          if (!granted) {
+            throw Exception('Permission to save photos was denied. Allow Photos access in your phone settings.');
           }
-          targetDir = carfixziDir;
-        } catch (_) {
-          // Last resort fallback
-          targetDir = Directory.systemTemp;
         }
+        await Gal.putImageBytes(bytes, album: 'CARFIXZI', name: fileName.replaceAll('.png', ''));
       }
-
-      final file = File('${targetDir.path}/$fileName');
-      await file.writeAsBytes(bytes);
 
       if (mounted) {
         Get.snackbar(
-          'Photo Saved to Phone! 📸',
-          'Receipt saved to: ${targetDir.path}/$fileName',
+          kIsWeb ? 'Receipt Downloaded' : 'Saved to Gallery',
+          kIsWeb ? '$fileName was downloaded.' : 'Your receipt is in the Photos app, in the CARFIXZI album.',
           snackPosition: SnackPosition.BOTTOM,
           backgroundColor: AppColors.successContainer,
           colorText: AppColors.success,
@@ -144,15 +132,15 @@ class _CarfixziReceiptDialogState extends State<CarfixziReceiptDialog> {
           duration: const Duration(seconds: 4),
         );
       }
+    } on GalException catch (e) {
+      if (mounted) {
+        Get.snackbar('Could Not Save Photo', e.type.message,
+            snackPosition: SnackPosition.BOTTOM, backgroundColor: AppColors.errorContainer, colorText: AppColors.error);
+      }
     } catch (e) {
       if (mounted) {
-        Get.snackbar(
-          'Saved to App Storage',
-          'Receipt image generated successfully.',
-          snackPosition: SnackPosition.BOTTOM,
-          backgroundColor: AppColors.successContainer,
-          colorText: AppColors.success,
-        );
+        Get.snackbar('Could Not Save Photo', e.toString().replaceFirst('Exception: ', ''),
+            snackPosition: SnackPosition.BOTTOM, backgroundColor: AppColors.errorContainer, colorText: AppColors.error);
       }
     } finally {
       if (mounted) {

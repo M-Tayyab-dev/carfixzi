@@ -67,23 +67,17 @@ class SuperAdminDashboardView extends StatelessWidget {
           IconButton(
             tooltip: 'Load sample workshops',
             icon: const Icon(Icons.add_business_outlined, color: AppColors.primaryContainer),
-            onPressed: () async {
-              try {
-                final count = await SampleWorkshopsSeeder.seed();
-                Get.snackbar(
-                  'Sample Data Loaded',
-                  '$count sample workshops with services and spare parts were saved to the database.',
-                  snackPosition: SnackPosition.BOTTOM,
-                  backgroundColor: AppColors.successContainer,
-                  colorText: AppColors.success,
-                );
-              } catch (e) {
-                Get.snackbar('Could Not Load Sample Data', '$e',
-                    snackPosition: SnackPosition.BOTTOM,
-                    backgroundColor: AppColors.errorContainer,
-                    colorText: AppColors.error);
-              }
-            },
+            onPressed: loadSampleWorkshops,
+          ),
+          IconButton(
+            tooltip: 'Workshops',
+            icon: const Icon(Icons.store_mall_directory_outlined, color: AppColors.primaryContainer),
+            onPressed: () => Get.toNamed(AppRoutes.adminWorkshops),
+          ),
+          IconButton(
+            tooltip: 'Workshop Applications',
+            icon: const Icon(Icons.assignment_turned_in_outlined, color: AppColors.primaryContainer),
+            onPressed: () => Get.toNamed(AppRoutes.adminVerifications),
           ),
           IconButton(
             tooltip: 'Platform AI Assistant',
@@ -320,6 +314,34 @@ class SuperAdminDashboardView extends StatelessWidget {
                       ],
                     ),
                   ],
+
+                  // Workshops & Partners
+                  const SizedBox(height: 28),
+                  Text(
+                    'Workshops & Partners',
+                    style: AppTypography.headlineSmall.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 12),
+                  if (isMobile) ...[
+                    Row(
+                      children: [
+                        Expanded(child: _workshopsTile(compact: true)),
+                        const SizedBox(width: 12),
+                        Expanded(child: _applicationsTile(compact: true)),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    _sampleDataTile(compact: true),
+                  ] else
+                    Row(
+                      children: [
+                        Expanded(child: _workshopsTile()),
+                        const SizedBox(width: 16),
+                        Expanded(child: _applicationsTile()),
+                        const SizedBox(width: 16),
+                        Expanded(child: _sampleDataTile()),
+                      ],
+                    ),
                 ],
               ),
             );
@@ -327,6 +349,47 @@ class SuperAdminDashboardView extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+Widget _workshopsTile({bool compact = false}) => _GovernanceTile(
+      icon: Icons.store_mall_directory_outlined,
+      title: compact ? 'Workshops' : 'Workshop Directory',
+      subtitle: compact ? 'View, add, revoke access' : 'View, add, edit, publish or revoke workshops',
+      ctaText: compact ? 'Workshops' : 'Manage Workshops',
+      onTap: () => Get.toNamed(AppRoutes.adminWorkshops),
+    );
+
+Widget _applicationsTile({bool compact = false}) => _GovernanceTile(
+      icon: Icons.assignment_turned_in_outlined,
+      title: compact ? 'Applications' : 'Workshop Applications',
+      subtitle: compact ? 'Review documents' : 'Review CNIC, NTN, bank & photo documents',
+      ctaText: compact ? 'Review' : 'Review Documents',
+      onTap: () => Get.toNamed(AppRoutes.adminVerifications),
+    );
+
+Widget _sampleDataTile({bool compact = false}) => _GovernanceTile(
+      icon: Icons.add_business_outlined,
+      title: 'Load Sample Workshops',
+      subtitle: compact ? 'Add 2 demo workshops' : 'Add 2 demo workshops with services & spare parts',
+      ctaText: 'Load Samples',
+      onTap: loadSampleWorkshops,
+    );
+
+/// Writes the two sample workshops to the database and reports the result.
+Future<void> loadSampleWorkshops() async {
+  try {
+    final count = await SampleWorkshopsSeeder.seed();
+    Get.snackbar(
+      'Sample Data Loaded',
+      '$count sample workshops with services and spare parts were saved to the database.',
+      snackPosition: SnackPosition.BOTTOM,
+      backgroundColor: AppColors.successContainer,
+      colorText: AppColors.success,
+    );
+  } catch (e) {
+    Get.snackbar('Could Not Load Sample Data', '$e',
+        snackPosition: SnackPosition.BOTTOM, backgroundColor: AppColors.errorContainer, colorText: AppColors.error);
   }
 }
 

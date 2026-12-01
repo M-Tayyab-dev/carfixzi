@@ -39,6 +39,7 @@ abstract class AppRoutes {
   // Admin Routes (Responsive Web)
   static const adminDashboard = '/admin/dashboard';
   static const adminVerifications = '/admin/verifications';
+  static const adminWorkshops = '/admin/workshops';
   static const adminProposals = '/admin/proposals';
   static const adminFormBuilder = '/admin/workshop-form-builder';
   static const adminAudit = '/admin/audit';

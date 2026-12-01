@@ -131,7 +131,9 @@ class _PartnerReviewStatusViewState extends State<PartnerReviewStatusView> {
                         else if (_status == ApplicationStatus.changes_required ||
                             _status == ApplicationStatus.rejected)
                           CarfixziButton(
-                            text: 'Edit & Resubmit Documents',
+                            text: _status == ApplicationStatus.changes_required
+                                ? 'Re-upload Rejected Documents'
+                                : 'Edit & Resubmit Documents',
                             icon: Icons.edit_note_rounded,
                             onPressed: () => Get.toNamed(AppRoutes.partnerOnboarding),
                           ),
