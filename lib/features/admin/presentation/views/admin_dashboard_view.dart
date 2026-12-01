@@ -68,6 +68,11 @@ class AdminDashboardView extends StatelessWidget {
             onPressed: () => Get.toNamed(AppRoutes.adminAiAssistant),
           ),
           IconButton(
+            tooltip: 'Workshops',
+            icon: const Icon(Icons.store_mall_directory_outlined, color: AppColors.primaryContainer),
+            onPressed: () => Get.toNamed(AppRoutes.adminWorkshops),
+          ),
+          IconButton(
             tooltip: 'Sign Out',
             icon: const Icon(Icons.logout_rounded),
             onPressed: () => authCtrl.signOut(),
@@ -110,7 +115,7 @@ class AdminDashboardView extends StatelessWidget {
                       subtitle: 'Live in pilot city',
                       color: AppColors.success,
                       icon: Icons.verified_outlined,
-                      onTap: () {},
+                      onTap: () => Get.toNamed(AppRoutes.adminWorkshops),
                     ),
                   ] else ...[
                     Row(

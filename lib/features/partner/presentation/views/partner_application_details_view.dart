@@ -92,6 +92,8 @@ class _PartnerApplicationDetailsViewState extends State<PartnerApplicationDetail
                       type: (m['type'] ?? '').toString(),
                       url: (m['url'] ?? '').toString(),
                       order: (m['order'] as num?)?.toInt() ?? 0,
+                      status: (m['status'] ?? 'pending').toString(),
+                      reason: (m['rejectionReason'] ?? '').toString(),
                     );
                   }).where((d) => d.url.isNotEmpty).toList()
                     ..sort((a, b) => a.order.compareTo(b.order));
@@ -208,9 +210,33 @@ class _PartnerApplicationDetailsViewState extends State<PartnerApplicationDetail
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        Text(d.label,
-                                            style: AppTypography.labelMedium.copyWith(fontWeight: FontWeight.w700),
-                                            overflow: TextOverflow.ellipsis),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(d.label,
+                                                  style: AppTypography.labelMedium.copyWith(fontWeight: FontWeight.w700),
+                                                  overflow: TextOverflow.ellipsis),
+                                            ),
+                                            StatusBadge(
+                                              label: d.status == 'accepted'
+                                                  ? 'ACCEPTED'
+                                                  : d.status == 'rejected'
+                                                      ? 'REJECTED'
+                                                      : 'IN REVIEW',
+                                              variant: d.status == 'accepted'
+                                                  ? StatusBadgeVariant.success
+                                                  : d.status == 'rejected'
+                                                      ? StatusBadgeVariant.error
+                                                      : StatusBadgeVariant.warning,
+                                            ),
+                                          ],
+                                        ),
+                                        if (d.status == 'rejected' && d.reason.isNotEmpty)
+                                          Padding(
+                                            padding: const EdgeInsets.only(top: 4),
+                                            child: Text('Reason: ${d.reason}',
+                                                style: AppTypography.bodySmall.copyWith(color: AppColors.error)),
+                                          ),
                                         const SizedBox(height: 8),
                                         InkWell(
                                           onTap: () => DownloadUtils.open(d.url),

@@ -62,8 +62,9 @@ service cloud.firestore {
                 || (isPlatformOwner() && request.resource.data.role == 'super_admin')));
 
       allow update: if isSuperAdmin()
-        // Regional admins may approve workshops, but never change roles or access.
-        || (isAdmin() && unchanged('role') && unchanged('isActive'))
+        // Regional admins may approve, revoke or restore workshops and customers,
+        // but never change roles or touch staff accounts.
+        || (isAdmin() && unchanged('role') && resource.data.role in ['workshop', 'customer'])
         // Users may edit their own profile, but not their role, access or approval status.
         || (signedIn()
             && request.auth.uid == uid

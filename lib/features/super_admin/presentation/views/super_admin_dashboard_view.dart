@@ -86,6 +86,16 @@ class SuperAdminDashboardView extends StatelessWidget {
             },
           ),
           IconButton(
+            tooltip: 'Workshops',
+            icon: const Icon(Icons.store_mall_directory_outlined, color: AppColors.primaryContainer),
+            onPressed: () => Get.toNamed(AppRoutes.adminWorkshops),
+          ),
+          IconButton(
+            tooltip: 'Workshop Applications',
+            icon: const Icon(Icons.assignment_turned_in_outlined, color: AppColors.primaryContainer),
+            onPressed: () => Get.toNamed(AppRoutes.adminVerifications),
+          ),
+          IconButton(
             tooltip: 'Platform AI Assistant',
             icon: const Icon(Icons.smart_toy_outlined, color: AppColors.primaryContainer),
             onPressed: () => Get.toNamed(AppRoutes.superAdminAiAssistant),

@@ -31,6 +31,7 @@ import '../../features/partner/presentation/views/partner_onboarding_view.dart';
 import '../../features/partner/presentation/views/partner_review_status_view.dart';
 import '../../features/partner/presentation/views/partner_inventory_view.dart';
 import '../../features/partner/presentation/views/partner_services_view.dart';
+import '../../features/admin/presentation/views/admin_workshops_view.dart';
 import '../../features/partner/presentation/views/partner_billing_view.dart';
 
 // Admin & Super Admin Views
@@ -192,6 +193,13 @@ class AppPages {
     GetPage(
       name: AppRoutes.adminFormBuilder,
       page: () => const AdminFormBuilderView(),
+      middlewares: [
+        AuthMiddleware(allowedRoles: [UserRole.admin, UserRole.super_admin]),
+      ],
+    ),
+    GetPage(
+      name: AppRoutes.adminWorkshops,
+      page: () => const AdminWorkshopsView(),
       middlewares: [
         AuthMiddleware(allowedRoles: [UserRole.admin, UserRole.super_admin]),
       ],
