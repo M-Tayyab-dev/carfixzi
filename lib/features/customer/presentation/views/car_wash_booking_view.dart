@@ -67,8 +67,11 @@ class _CarWashBookingViewState extends State<CarWashBookingView> {
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
+          padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 360 ? 14 : 20),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Vehicle Toggle
@@ -152,12 +155,15 @@ class _CarWashBookingViewState extends State<CarWashBookingView> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              item['title'] as String,
-                              style: AppTypography.labelLarge.copyWith(fontWeight: FontWeight.w700),
+                            Expanded(
+                              child: Text(
+                                item['title'] as String,
+                                style: AppTypography.labelLarge.copyWith(fontWeight: FontWeight.w700),
+                              ),
                             ),
+                            const SizedBox(width: 8),
                             Text(
                               CurrencyUtils.formatPaisa(cost),
                               style: AppTypography.headlineSmall.copyWith(
@@ -197,7 +203,18 @@ class _CarWashBookingViewState extends State<CarWashBookingView> {
                 controller: _addressCtrl,
                 prefixIcon: const Icon(Icons.location_on_outlined, color: AppColors.outline),
               ),
-              const SizedBox(height: 24),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.map_rounded, size: 16),
+                  label: const Text('Pick on Map'),
+                  onPressed: () async {
+                    final result = await OsmLocationPicker.show(context, title: 'Pick Doorstep Wash Location');
+                    if (result != null) setState(() => _addressCtrl.text = result.address);
+                  },
+                ),
+              ),
+              const SizedBox(height: 16),
 
               // Confirm CTA Button
               CarfixziButton(
@@ -217,6 +234,8 @@ class _CarWashBookingViewState extends State<CarWashBookingView> {
               ),
               const SizedBox(height: 20),
             ],
+          ),
+            ),
           ),
         ),
       ),

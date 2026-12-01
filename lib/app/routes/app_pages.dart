@@ -30,6 +30,7 @@ import '../../features/partner/presentation/views/partner_dashboard_view.dart';
 import '../../features/partner/presentation/views/partner_onboarding_view.dart';
 import '../../features/partner/presentation/views/partner_review_status_view.dart';
 import '../../features/partner/presentation/views/partner_inventory_view.dart';
+import '../../features/partner/presentation/views/partner_services_view.dart';
 import '../../features/partner/presentation/views/partner_billing_view.dart';
 
 // Admin & Super Admin Views
@@ -162,6 +163,11 @@ class AppPages {
     GetPage(
       name: AppRoutes.partnerInventory,
       page: () => const PartnerInventoryView(),
+      middlewares: [AuthMiddleware(allowedRoles: [UserRole.workshop])],
+    ),
+    GetPage(
+      name: AppRoutes.partnerServices,
+      page: () => const PartnerServicesView(),
       middlewares: [AuthMiddleware(allowedRoles: [UserRole.workshop])],
     ),
     GetPage(

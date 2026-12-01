@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -5,6 +7,7 @@ import 'package:get/get.dart';
 import '../../../../theme/app_colors.dart';
 import '../../../../theme/app_typography.dart';
 import '../../../../core/constants/app_constants.dart';
+import '../../../../core/constants/firestore_paths.dart';
 import '../../../../shared/widgets/status_badge.dart';
 import '../../../../shared/widgets/carfixzi_button.dart';
 import '../../../../app/routes/app_routes.dart';
@@ -71,15 +74,66 @@ class _WorkshopLocatorViewState extends State<WorkshopLocatorView> {
     },
   ];
 
+  /// Published workshops loaded from Firestore (partners collection).
+  List<Map<String, dynamic>> _dbWorkshops = [];
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _subscription;
+
+  @override
+  void initState() {
+    super.initState();
+    try {
+      _subscription = FirebaseFirestore.instance
+          .collection(FirestorePaths.partners)
+          .where('published', isEqualTo: true)
+          .snapshots()
+          .listen((snap) {
+        final center = LatLng(AppConstants.defaultLatitude, AppConstants.defaultLongitude);
+        const distance = Distance();
+        final list = <Map<String, dynamic>>[];
+        for (final doc in snap.docs) {
+          final d = doc.data();
+          final geo = d['location'];
+          if (geo is! GeoPoint) continue; // Needs a map position to be shown
+          final point = LatLng(geo.latitude, geo.longitude);
+          final km = distance.as(LengthUnit.Meter, center, point) / 1000;
+          list.add({
+            'id': doc.id,
+            'name': (d['name'] ?? 'Workshop').toString(),
+            'category': (d['category'] ?? 'Verified Workshop').toString(),
+            'address': (d['address'] ?? '').toString(),
+            'point': point,
+            'rating': '${d['rating'] ?? '4.5'}',
+            'distance': '${km.toStringAsFixed(1)} km',
+            'isOpen': d['isOpen'] ?? true,
+            'badge': (d['badge'] ?? 'Verified Partner').toString(),
+            'tags': List<String>.from((d['tags'] as List?) ?? const ['Certified Workshops']),
+          });
+        }
+        if (mounted) setState(() => _dbWorkshops = list);
+      }, onError: (e) => debugPrint('[WorkshopLocator] Could not load workshops: $e'));
+    } catch (e) {
+      debugPrint('[WorkshopLocator] Firestore unavailable: $e');
+    }
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
+  }
+
+  /// Database workshops when available, otherwise the built-in pilot list.
+  List<Map<String, dynamic>> get _allWorkshops => _dbWorkshops.isNotEmpty ? _dbWorkshops : _workshops;
+
   /// Workshops matching the selected filter chip (drives both map pins and list).
   List<Map<String, dynamic>> get _filteredWorkshops {
     switch (_selectedFilter) {
       case 'All Centers':
-        return _workshops;
+        return _allWorkshops;
       case 'Open Now':
-        return _workshops.where((ws) => ws['isOpen'] == true).toList();
+        return _allWorkshops.where((ws) => ws['isOpen'] == true).toList();
       default:
-        return _workshops
+        return _allWorkshops
             .where((ws) => (ws['tags'] as List).contains(_selectedFilter))
             .toList();
     }

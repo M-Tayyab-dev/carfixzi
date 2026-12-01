@@ -1,12 +1,15 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../../theme/app_colors.dart';
 import '../../../../theme/app_typography.dart';
 import '../../../../core/enums/application_status.dart';
-import '../../../../shared/widgets/carfixzi_card.dart';
 import '../../../../shared/widgets/carfixzi_button.dart';
 import '../../../../shared/widgets/status_badge.dart';
 import '../../../../app/routes/app_routes.dart';
+import '../../../../core/constants/firestore_paths.dart';
+import 'partner_application_details_view.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
 
 /// Partner Onboarding Review Status Screen (Android Mobile)
@@ -20,12 +23,26 @@ class PartnerReviewStatusView extends StatefulWidget {
 }
 
 class _PartnerReviewStatusViewState extends State<PartnerReviewStatusView> {
-  // Demo interactive state toggle to simulate Admin review decision
   ApplicationStatus _status = ApplicationStatus.pending_review;
+  String? _reviewNote;
+
+  static ApplicationStatus _fromLabel(String? label) {
+    switch (label) {
+      case 'Approved':
+        return ApplicationStatus.approved;
+      case 'Rejected':
+        return ApplicationStatus.rejected;
+      case 'Changes Required':
+        return ApplicationStatus.changes_required;
+      default:
+        return ApplicationStatus.pending_review;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final authCtrl = Get.find<AuthController>();
+    final uid = FirebaseAuth.instance.currentUser?.uid;
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -42,119 +59,99 @@ class _PartnerReviewStatusViewState extends State<PartnerReviewStatusView> {
         ],
       ),
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // Status Icon Badge
-              Container(
-                width: 100,
-                height: 100,
-                decoration: BoxDecoration(
-                  color: _getStatusBgColor(),
-                  shape: BoxShape.circle,
-                ),
-                child: Center(
-                  child: Icon(_getStatusIcon(), size: 50, color: _getStatusColor()),
-                ),
-              ),
-              const SizedBox(height: 24),
+        child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+          stream: uid == null
+              ? const Stream.empty()
+              : FirebaseFirestore.instance.collection(FirestorePaths.partnerApplications).doc(uid).snapshots(),
+          builder: (context, snapshot) {
+            if (uid != null && !snapshot.hasData && !snapshot.hasError) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final data = snapshot.data?.data();
+            final hasApplication = data != null;
+            _status = _fromLabel(data?['status'] as String?);
+            final note = (data?['reviewNote'] as String?)?.trim() ?? '';
+            _reviewNote = note.isEmpty ? null : note;
 
-              StatusBadge(
-                label: _status.label,
-                variant: _getBadgeVariant(),
-              ),
-              const SizedBox(height: 16),
-
-              Text(
-                _getStatusTitle(),
-                textAlign: TextAlign.center,
-                style: AppTypography.headlineMedium.copyWith(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-
-              Text(
-                _getStatusDescription(),
-                textAlign: TextAlign.center,
-                style: AppTypography.bodyMedium,
-              ),
-              const SizedBox(height: 36),
-
-              // Action Buttons based on Status
-              if (_status == ApplicationStatus.approved)
-                CarfixziButton(
-                  text: 'Enter Partner Dashboard',
-                  icon: Icons.dashboard_rounded,
-                  onPressed: () => Get.offAllNamed(AppRoutes.partnerDashboard),
-                )
-              else if (_status == ApplicationStatus.changes_required)
-                CarfixziButton(
-                  text: 'Edit & Resubmit Documents',
-                  icon: Icons.edit_note_rounded,
-                  onPressed: () => Get.toNamed(AppRoutes.partnerOnboarding),
-                )
-              else
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(double.infinity, 48),
-                    side: const BorderSide(color: AppColors.primaryContainer),
-                  ),
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: const Text('Refresh Status'),
-                  onPressed: () {
-                    Get.snackbar(
-                      'Status Checked',
-                      'Application remains under review by platform admin.',
-                      snackPosition: SnackPosition.BOTTOM,
-                    );
-                  },
-                ),
-              const SizedBox(height: 40),
-
-              // Demonstration State Switcher (for FYP demo evaluation)
-              CarfixziCard(
-                child: Column(
-                  children: [
-                    Text(
-                      'FYP DEMO EVALUATION SWITCHER',
-                      style: AppTypography.labelSmall.copyWith(
-                        color: AppColors.outline,
-                        letterSpacing: 1.0,
-                        fontWeight: FontWeight.w700,
+            return Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 100,
+                        height: 100,
+                        decoration: BoxDecoration(
+                          color: hasApplication ? _getStatusBgColor() : AppColors.surfaceContainerHigh,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Center(
+                          child: Icon(
+                            hasApplication ? _getStatusIcon() : Icons.assignment_outlined,
+                            size: 50,
+                            color: hasApplication ? _getStatusColor() : AppColors.primaryContainer,
+                          ),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        ChoiceChip(
-                          label: const Text('Pending'),
-                          selected: _status == ApplicationStatus.pending_review,
-                          onSelected: (_) => setState(() => _status = ApplicationStatus.pending_review),
-                        ),
-                        ChoiceChip(
-                          label: const Text('Approved'),
-                          selected: _status == ApplicationStatus.approved,
-                          onSelected: (_) => setState(() => _status = ApplicationStatus.approved),
-                        ),
-                        ChoiceChip(
-                          label: const Text('Changes Req.'),
-                          selected: _status == ApplicationStatus.changes_required,
-                          onSelected: (_) => setState(() => _status = ApplicationStatus.changes_required),
-                        ),
-                        ChoiceChip(
-                          label: const Text('Rejected'),
-                          selected: _status == ApplicationStatus.rejected,
-                          onSelected: (_) => setState(() => _status = ApplicationStatus.rejected),
+                      const SizedBox(height: 24),
+                      if (hasApplication) ...[
+                        StatusBadge(label: _status.label, variant: _getBadgeVariant()),
+                        const SizedBox(height: 16),
+                      ],
+                      Text(
+                        hasApplication ? _getStatusTitle() : 'Complete Your Workshop Registration',
+                        textAlign: TextAlign.center,
+                        style: AppTypography.headlineMedium.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        hasApplication
+                            ? _getStatusDescription()
+                            : 'Submit your business details, CNIC, NTN, live photo and bank details so our admins can verify your workshop.',
+                        textAlign: TextAlign.center,
+                        style: AppTypography.bodyMedium,
+                      ),
+                      const SizedBox(height: 32),
+                      if (!hasApplication)
+                        CarfixziButton(
+                          text: 'Start Registration',
+                          icon: Icons.app_registration_rounded,
+                          onPressed: () => Get.toNamed(AppRoutes.partnerOnboarding),
+                        )
+                      else ...[
+                        if (_status == ApplicationStatus.approved)
+                          CarfixziButton(
+                            text: 'Enter Partner Dashboard',
+                            icon: Icons.dashboard_rounded,
+                            onPressed: () => Get.offAllNamed(AppRoutes.partnerDashboard),
+                          )
+                        else if (_status == ApplicationStatus.changes_required ||
+                            _status == ApplicationStatus.rejected)
+                          CarfixziButton(
+                            text: 'Edit & Resubmit Documents',
+                            icon: Icons.edit_note_rounded,
+                            onPressed: () => Get.toNamed(AppRoutes.partnerOnboarding),
+                          ),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(double.infinity, 48),
+                            side: const BorderSide(color: AppColors.primaryContainer),
+                          ),
+                          icon: const Icon(Icons.description_outlined),
+                          label: const Text('View, Edit & Download My Application'),
+                          onPressed: () => Get.to(() => const PartnerApplicationDetailsView()),
                         ),
                       ],
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
@@ -239,9 +236,13 @@ class _PartnerReviewStatusViewState extends State<PartnerReviewStatusView> {
       case ApplicationStatus.approved:
         return 'Congratulations! Your workshop profile is now discoverable on the Sahiwal map and ready to accept bookings.';
       case ApplicationStatus.changes_required:
-        return 'Admin Review Note: "Please re-upload a clearer image of your storefront signage and recent tax acknowledgement."';
+        return _reviewNote != null
+            ? 'Admin note: "$_reviewNote"'
+            : 'An admin asked you to correct some details. Please review and resubmit your application.';
       case ApplicationStatus.rejected:
-        return 'Your application could not be verified under the pilot program criteria.';
+        return _reviewNote != null
+            ? 'Your application was declined. Admin note: "$_reviewNote"'
+            : 'Your application could not be verified under the pilot program criteria.';
       case ApplicationStatus.pending_review:
       default:
         return 'Our regional administrators in Sahiwal are reviewing your legal credentials and storefront images. You will receive an in-app notice once approved.';

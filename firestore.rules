@@ -6,36 +6,72 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Platform owner: becomes Super Admin once this email is verified.
+    function ownerEmail() {
+      return 'muhammadtayyab5105@gmail.com';
+    }
+
     function signedIn() {
       return request.auth != null;
+    }
+
+    function isPlatformOwner() {
+      return signedIn()
+        && request.auth.token.email == ownerEmail()
+        && request.auth.token.email_verified == true;
     }
 
     function profilePath() {
       return /databases/$(database)/documents/users/$(request.auth.uid);
     }
 
-    // Role comes from the caller's own profile document, never from the client request.
-    function isAdmin() {
+    function myProfile() {
+      return get(profilePath()).data;
+    }
+
+    function hasActiveRole(roles) {
       return signedIn()
         && exists(profilePath())
-        && get(profilePath()).data.role in ['admin', 'super_admin'];
+        && myProfile().role in roles
+        && myProfile().get('isActive', true) == true;
+    }
+
+    // Roles come from the caller's own profile document, never from the client request.
+    function isSuperAdmin() {
+      return isPlatformOwner() || hasActiveRole(['super_admin']);
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() || hasActiveRole(['admin']);
+    }
+
+    function unchanged(field) {
+      return request.resource.data.get(field, null) == resource.data.get(field, null);
     }
 
     // ---- User profiles -------------------------------------------------
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
 
-      // Self-registration may only create customer or workshop profiles.
-      allow create: if signedIn()
-        && request.auth.uid == uid
-        && request.resource.data.role in ['customer', 'workshop'];
-
-      // Users may edit their own profile but not their role or partner approval status.
-      allow update: if isAdmin()
+      // Public sign-up may only create customer or workshop profiles.
+      // Admin / Super Admin profiles are created by a Super Admin (console) only.
+      allow create: if isSuperAdmin()
         || (signedIn()
             && request.auth.uid == uid
-            && request.resource.data.role == resource.data.role
-            && request.resource.data.get('partnerStatus', null) == resource.data.get('partnerStatus', null));
+            && (request.resource.data.role in ['customer', 'workshop']
+                || (isPlatformOwner() && request.resource.data.role == 'super_admin')));
+
+      allow update: if isSuperAdmin()
+        // Regional admins may approve workshops, but never change roles or access.
+        || (isAdmin() && unchanged('role') && unchanged('isActive'))
+        // Users may edit their own profile, but not their role, access or approval status.
+        || (signedIn()
+            && request.auth.uid == uid
+            && unchanged('role')
+            && unchanged('isActive')
+            && unchanged('partnerStatus'))
+        // Platform owner may promote their own profile to Super Admin.
+        || (isPlatformOwner() && request.auth.uid == uid && request.resource.data.role == 'super_admin');
 
       allow delete: if false;
     }
@@ -51,7 +87,7 @@ service cloud.firestore {
       allow read: if signedIn()
         && (resource.data.ownerUid == request.auth.uid || isAdmin());
 
-      // Admins approve/reject; partners may resubmit while not yet approved.
+      // Admins decide; partners may edit & resubmit while not yet approved.
       allow update: if isAdmin()
         || (signedIn()
             && appId == request.auth.uid
@@ -60,6 +96,18 @@ service cloud.firestore {
             && request.resource.data.status == 'Pending Review');
 
       allow delete: if false;
+    }
+
+    // ---- Workshop catalog: services & spare parts ----------------------
+    match /partners/{partnerId} {
+      allow read: if signedIn();
+      // Admins publish approved workshops (and sample data); owners maintain their listing.
+      allow write: if (signedIn() && request.auth.uid == partnerId) || isAdmin();
+
+      match /{catalog}/{itemId} {
+        allow read: if signedIn();
+        allow write: if (signedIn() && request.auth.uid == partnerId) || isAdmin();
+      }
     }
 
     // Everything else is closed.
