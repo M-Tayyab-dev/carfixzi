@@ -117,6 +117,18 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // ---- Commission settlements ledger (Super Admin only) ---------------
+    match /settlements/{settlementId} {
+      allow read, create, update, delete: if isSuperAdmin();
+    }
+
+    // ---- Audit log: admins add entries, only Super Admins read; never edited ----
+    match /auditLogs/{logId} {
+      allow create: if isAdmin();
+      allow read: if isSuperAdmin();
+      allow update, delete: if false;
+    }
+
     // ---- Outgoing emails (delivered by the "Trigger Email" extension) -----
     // Only active admins can queue emails; nobody can read or change them from the app.
     match /mail/{mailId} {
