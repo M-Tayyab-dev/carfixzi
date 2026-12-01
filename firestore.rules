@@ -117,6 +117,57 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // ---- Bookings ------------------------------------------------------
+    function isWorkshop() {
+      return hasActiveRole(['workshop']);
+    }
+
+    function onlyChanges(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    match /bookings/{bookingId} {
+      // Customers create their own bookings, always starting as "requested".
+      allow create: if signedIn()
+        && request.resource.data.customerUid == request.auth.uid
+        && request.resource.data.status == 'requested';
+
+      // Customer, assigned workshop, any workshop for open requests, and admins.
+      allow read: if signedIn()
+        && (resource.data.customerUid == request.auth.uid
+            || resource.data.partnerId == request.auth.uid
+            || (resource.data.partnerId == null && isWorkshop())
+            || isAdmin());
+
+      allow update: if isAdmin()
+        // Customer may cancel while the job has not started.
+        || (resource.data.customerUid == request.auth.uid
+            && resource.data.status in ['requested', 'confirmed']
+            && request.resource.data.status == 'cancelled'
+            && onlyChanges(['status', 'timeline', 'updatedAt', 'cancelReason']))
+        // Assigned workshop moves the job forward.
+        || (resource.data.partnerId == request.auth.uid
+            && request.resource.data.partnerId == request.auth.uid
+            && onlyChanges(['status', 'timeline', 'updatedAt', 'paymentStatus', 'completedAt', 'cancelReason']))
+        // A workshop accepts an open request.
+        || (resource.data.partnerId == null
+            && isWorkshop()
+            && request.resource.data.partnerId == request.auth.uid
+            && request.resource.data.status == 'confirmed'
+            && onlyChanges(['partnerId', 'partnerName', 'status', 'timeline', 'updatedAt']));
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // ---- Warranty disputes: customers file for themselves, admins manage ----
+    match /disputes/{disputeId} {
+      allow create: if signedIn()
+        && request.resource.data.customerUid == request.auth.uid
+        && request.resource.data.status == 'open';
+      allow read: if signedIn() && (resource.data.customerUid == request.auth.uid || isAdmin());
+      allow update, delete: if isAdmin();
+    }
+
     // ---- Commission settlements ledger (Super Admin only) ---------------
     match /settlements/{settlementId} {
       allow read, create, update, delete: if isSuperAdmin();

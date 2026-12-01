@@ -8,6 +8,7 @@ import '../../../../shared/widgets/carfixzi_button.dart';
 import '../../../../shared/widgets/carfixzi_text_field.dart';
 import '../../../../shared/widgets/osm_location_picker.dart';
 import '../../../../app/routes/app_routes.dart';
+import '../../../bookings/data/booking_repository.dart';
 
 /// D13: Mobile Car & Bike Wash Booking View
 /// Doorstep wash scheduling with vehicle type toggle, packages,
@@ -23,6 +24,32 @@ class _CarWashBookingViewState extends State<CarWashBookingView> {
   final _addressCtrl = TextEditingController(text: 'House 42, Civil Lines, Sahiwal');
   bool _isMotorcycle = false;
   int _selectedPackageIndex = 0;
+  bool _isSubmitting = false;
+
+  Future<void> _submit(Map<String, dynamic> pkg, int pricePaisa) async {
+    if (_addressCtrl.text.trim().isEmpty) {
+      Get.snackbar('Address Needed', 'Please enter where we should come to wash your vehicle.',
+          snackPosition: SnackPosition.BOTTOM);
+      return;
+    }
+    setState(() => _isSubmitting = true);
+    try {
+      final id = await BookingRepository.create(
+        type: BookingType.mobileWash,
+        serviceTitle: pkg['title'] as String,
+        pricePaisa: pricePaisa,
+        vehicle: _isMotorcycle ? 'Motorcycle' : 'Car / SUV',
+        address: _addressCtrl.text.trim(),
+        scheduledDate: DateTime.now(),
+        timeSlot: 'As soon as possible',
+      );
+      Get.offNamed(AppRoutes.serviceTracking, arguments: {'bookingId': id});
+    } catch (e) {
+      if (mounted) setState(() => _isSubmitting = false);
+      Get.snackbar('Booking Failed', e.toString().replaceFirst('Exception: ', ''),
+          snackPosition: SnackPosition.BOTTOM, backgroundColor: AppColors.errorContainer, colorText: AppColors.error);
+    }
+  }
 
   final List<Map<String, dynamic>> _packages = [
     {
@@ -220,17 +247,8 @@ class _CarWashBookingViewState extends State<CarWashBookingView> {
               CarfixziButton(
                 text: 'Book Doorstep Wash (${CurrencyUtils.formatPaisa(pricePaisa)})',
                 icon: Icons.local_car_wash_rounded,
-                onPressed: () {
-                  Get.toNamed(
-                    AppRoutes.serviceTracking,
-                    arguments: {
-                      'title': pkg['title'],
-                      'vehicle': _isMotorcycle ? 'Motorcycle' : 'Car',
-                      'address': _addressCtrl.text,
-                      'pricePaisa': pricePaisa,
-                    },
-                  );
-                },
+                isLoading: _isSubmitting,
+                onPressed: () => _submit(pkg, pricePaisa),
               ),
               const SizedBox(height: 20),
             ],

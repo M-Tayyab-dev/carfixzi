@@ -401,7 +401,7 @@ class _WorkshopLocatorViewState extends State<WorkshopLocatorView> {
                 text: 'Book Workshop Service',
                 onPressed: () {
                   Get.back();
-                  Get.toNamed(AppRoutes.serviceBooking);
+                  Get.toNamed(AppRoutes.serviceBooking, arguments: {'partnerId': ws['id']});
                 },
               ),
             ],

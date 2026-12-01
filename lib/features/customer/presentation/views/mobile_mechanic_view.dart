@@ -10,6 +10,7 @@ import '../../../../shared/widgets/carfixzi_button.dart';
 import '../../../../shared/widgets/carfixzi_text_field.dart';
 import '../../../../shared/widgets/osm_location_picker.dart';
 import '../../../../app/routes/app_routes.dart';
+import '../../../bookings/data/booking_repository.dart';
 
 /// NEW-04: Mobile Mechanic Minor Issue Request Screen
 /// On-demand minor roadside or home mechanic dispatch managed by partner workshop
@@ -146,22 +147,27 @@ class _MobileMechanicViewState extends State<MobileMechanicView> {
       );
       return;
     }
+    if (_addressCtrl.text.trim().isEmpty) {
+      Get.snackbar('Location Needed', 'Please enter where your vehicle is.', snackPosition: SnackPosition.BOTTOM);
+      return;
+    }
     setState(() => _isSubmitting = true);
-
-    Future.delayed(const Duration(milliseconds: 1000), () {
-      if (!mounted) return;
-      setState(() => _isSubmitting = false);
-      Get.toNamed(
-        AppRoutes.serviceTracking,
-        arguments: {
-          'title': 'Mobile Mechanic: $_selectedIssue',
-          'vehicle': 'Customer Vehicle',
-          'address': _addressCtrl.text,
-          'pricePaisa': 120000, // Rs 1,200 initial inspection quote
-          'description': _descriptionCtrl.text.trim(),
-          if (_photoUrl != null) 'symptomPhotoUrl': _photoUrl,
-        },
-      );
+    BookingRepository.create(
+      type: BookingType.mobileMechanic,
+      serviceTitle: 'Mobile Mechanic: $_selectedIssue',
+      pricePaisa: 120000, // Rs 1,200 inspection callout
+      vehicle: 'Customer Vehicle',
+      address: _addressCtrl.text.trim(),
+      notes: _descriptionCtrl.text.trim().isEmpty ? null : _descriptionCtrl.text.trim(),
+      photoUrl: _photoUrl,
+      scheduledDate: DateTime.now(),
+      timeSlot: 'As soon as possible',
+    ).then((id) {
+      Get.offNamed(AppRoutes.serviceTracking, arguments: {'bookingId': id});
+    }).catchError((Object e) {
+      if (mounted) setState(() => _isSubmitting = false);
+      Get.snackbar('Request Failed', e.toString().replaceFirst('Exception: ', ''),
+          snackPosition: SnackPosition.BOTTOM, backgroundColor: AppColors.errorContainer, colorText: AppColors.error);
     });
   }
 
