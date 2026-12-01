@@ -61,11 +61,12 @@ class GroqService:
                         {"role": "user", "content": user_message},
                     ],
                     "temperature": 0.3,
-                    "max_tokens": 600,
+                    "max_tokens": 1500,
+                    "reasoning_effort": "low",
                 }).encode("utf-8")
 
                 req = urllib.request.Request(self.endpoint, data=payload, headers=headers)
-                with urllib.request.urlopen(req, timeout=12) as response:
+                with urllib.request.urlopen(req, timeout=25) as response:
                     data = json.loads(response.read().decode("utf-8"))
                     answer = data["choices"][0]["message"]["content"]
                     if answer and answer.strip():
@@ -112,10 +113,10 @@ class GroqService:
         elif "commission" in q or "rate" in q or "percentage" in q:
             return (
                 "Platform Commission Rates for the Sahiwal pilot:\n\n"
-                "• Mechanical Repairs & Services: 10.00% (1000 bps)\n"
-                "• Spare Parts Sales: 5.00% (500 bps)\n"
-                "• Doorstep Wash: 12.00% (1200 bps)\n"
-                "• Mobile Mechanic: 15.00% (1500 bps)\n\n"
+                "• Mechanical Repairs & Services: 10% of each bill\n"
+                "• Spare Parts Sales: 5% of each bill\n"
+                "• Doorstep Wash: 12% of each bill\n"
+                "• Mobile Mechanic: 15% of each bill\n\n"
                 "Commission liabilities are settled monthly with Regional Super Admins."
             )
         else:

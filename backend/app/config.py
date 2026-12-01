@@ -19,7 +19,7 @@ class Settings(_SettingsBase):
 
     # GroqCloud Configuration (Live Qwen 3.8 27B / LLaMA on Groq)
     GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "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")
-    GROQ_MODEL: str = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
+    GROQ_MODEL: str = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 
     # Cloudinary Storage Configuration (Storefront photos, CNIC & Tax PDFs)
     CLOUDINARY_CLOUD_NAME: str = os.getenv("CLOUDINARY_CLOUD_NAME", "mbecykon")

@@ -1,8 +1,10 @@
-/// Local Trusted Python FastAPI endpoints
+/// Trusted Python FastAPI endpoints
 class ApiEndpoints {
-  // Local development host (10.0.2.2 for Android Emulator, localhost for Web/Desktop)
-  static const String baseApiUrl = 'http://10.0.2.2:8000';
-  static const String webBaseApiUrl = 'http://localhost:8000';
+  // Live backend hosted on PythonAnywhere.
+  // For local development use 'http://10.0.2.2:8000' (Android emulator) or 'http://localhost:8000' (web/desktop).
+  static const String liveApiUrl = 'https://zts.pythonanywhere.com';
+  static const String baseApiUrl = liveApiUrl;
+  static const String webBaseApiUrl = liveApiUrl;
 
   // AI Chat
   static const String aiChat = '/v1/ai/chat';

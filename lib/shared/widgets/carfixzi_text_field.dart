@@ -64,6 +64,8 @@ class CarfixziTextField extends StatelessWidget {
             suffixIcon: suffixIcon,
             helperText: helperText,
             helperStyle: AppTypography.bodySmall,
+            helperMaxLines: 3,
+            errorMaxLines: 3,
           ),
         ),
       ],

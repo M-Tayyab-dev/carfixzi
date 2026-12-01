@@ -58,8 +58,10 @@ class PasswordStrengthIndicator extends StatelessWidget {
           }),
         ),
         const SizedBox(height: 4),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: 8,
+          runSpacing: 2,
           children: [
             Text(
               'Strength: $strengthLabel',

@@ -98,7 +98,7 @@ class _SuperAdminCommissionViewState extends State<SuperAdminCommissionView> {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      '$tempBps bps',
+                      'Rs ${(tempBps / 100).toStringAsFixed(2)} per Rs 100',
                       style: AppTypography.labelMedium.copyWith(
                         fontWeight: FontWeight.w700,
                         color: AppColors.primaryContainer,
@@ -208,7 +208,7 @@ class _SuperAdminCommissionViewState extends State<SuperAdminCommissionView> {
           Get.back();
           Get.snackbar(
             'Rate Saved',
-            '$title updated to ${(tempBps / 100).toStringAsFixed(1)}% ($tempBps bps)',
+            '$title updated to ${(tempBps / 100).toStringAsFixed(1)}% of each bill',
             snackPosition: SnackPosition.BOTTOM,
             backgroundColor: AppColors.successContainer,
             colorText: AppColors.success,
@@ -318,7 +318,7 @@ class _SuperAdminCommissionViewState extends State<SuperAdminCommissionView> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Tap any card to enter by digit or adjust by range. 100 bps = 1.00%.',
+                'Tap any card to type a percentage or drag the slider. Example: 10% means Rs 100 commission on a Rs 1,000 bill.',
                 style: AppTypography.bodySmall.copyWith(color: AppColors.outline),
               ),
               const SizedBox(height: 16),
@@ -519,7 +519,7 @@ class _RateCard extends StatelessWidget {
                         ],
                       ),
                       Text(
-                        '$currentBps bps',
+                        'Rs ${(currentBps / 100).toStringAsFixed(2)} per Rs 100',
                         style: AppTypography.bodySmall.copyWith(
                           color: AppColors.outline,
                           fontSize: 10,
