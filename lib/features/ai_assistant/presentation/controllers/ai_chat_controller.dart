@@ -111,7 +111,7 @@ class AiChatController extends GetxController {
               'locale': 'en',
             }),
           )
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 20));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;

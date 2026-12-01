@@ -1,5 +1,8 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:image_picker/image_picker.dart';
+import '../../../../core/services/media_upload_service.dart';
 import '../../../../theme/app_colors.dart';
 import '../../../../theme/app_typography.dart';
 import '../../../../shared/widgets/carfixzi_card.dart';
@@ -21,7 +24,12 @@ class _MobileMechanicViewState extends State<MobileMechanicView> {
   final _addressCtrl = TextEditingController(text: 'College Road, Near Stadium, Sahiwal');
   final _descriptionCtrl = TextEditingController();
   String _selectedIssue = 'Dead Battery / Jumpstart Required';
-  bool _hasAttachedPhoto = false;
+  final ImagePicker _imagePicker = ImagePicker();
+  final MediaUploadService _mediaService = MediaUploadService();
+  Uint8List? _photoBytes;
+  String? _photoName;
+  String? _photoUrl;
+  bool _isUploadingPhoto = false;
   bool _isSubmitting = false;
 
   final List<String> _commonIssues = [
@@ -39,10 +47,109 @@ class _MobileMechanicViewState extends State<MobileMechanicView> {
     super.dispose();
   }
 
+  void _choosePhotoSource() {
+    Get.bottomSheet(
+      Container(
+        padding: const EdgeInsets.all(20),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        ),
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Attach Symptom Photo', style: AppTypography.headlineSmall.copyWith(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 12),
+              ListTile(
+                leading: const Icon(Icons.camera_alt_rounded, color: AppColors.primaryContainer),
+                title: const Text('Take Photo with Camera'),
+                onTap: () {
+                  Get.back();
+                  _pickPhoto(ImageSource.camera);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_rounded, color: AppColors.primaryContainer),
+                title: const Text('Choose from Gallery'),
+                onTap: () {
+                  Get.back();
+                  _pickPhoto(ImageSource.gallery);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickPhoto(ImageSource source) async {
+    Uint8List? bytes;
+    try {
+      final file = await _imagePicker.pickImage(
+        source: source,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 85,
+      );
+      if (file == null) return; // User cancelled the picker
+
+      bytes = await file.readAsBytes();
+      final name = file.name.isNotEmpty ? file.name : 'symptom_${DateTime.now().millisecondsSinceEpoch}.jpg';
+      setState(() {
+        _photoBytes = bytes;
+        _photoName = name;
+        _photoUrl = null;
+        _isUploadingPhoto = true;
+      });
+
+      final result = await _mediaService.uploadBytes(
+        bytes: bytes,
+        filename: name,
+        folder: 'carfixzi/mobile_mechanic',
+        isPdf: false,
+      );
+      if (!mounted || !identical(_photoBytes, bytes)) return; // Removed or replaced meanwhile
+      setState(() {
+        _photoUrl = result.secureUrl;
+        _isUploadingPhoto = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      Get.snackbar(
+        'Photo Upload Failed',
+        'Could not attach your photo: $e',
+        snackPosition: SnackPosition.BOTTOM,
+        backgroundColor: AppColors.errorContainer,
+        colorText: AppColors.error,
+      );
+      if (bytes == null || identical(_photoBytes, bytes)) _removePhoto();
+    }
+  }
+
+  void _removePhoto() {
+    setState(() {
+      _photoBytes = null;
+      _photoName = null;
+      _photoUrl = null;
+      _isUploadingPhoto = false;
+    });
+  }
+
   void _handleSubmit() {
+    if (_isUploadingPhoto) {
+      Get.snackbar(
+        'Photo Still Uploading',
+        'Please wait until your symptom photo finishes uploading.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return;
+    }
     setState(() => _isSubmitting = true);
 
     Future.delayed(const Duration(milliseconds: 1000), () {
+      if (!mounted) return;
       setState(() => _isSubmitting = false);
       Get.toNamed(
         AppRoutes.serviceTracking,
@@ -51,6 +158,8 @@ class _MobileMechanicViewState extends State<MobileMechanicView> {
           'vehicle': 'Customer Vehicle',
           'address': _addressCtrl.text,
           'pricePaisa': 120000, // Rs 1,200 initial inspection quote
+          'description': _descriptionCtrl.text.trim(),
+          if (_photoUrl != null) 'symptomPhotoUrl': _photoUrl,
         },
       );
     });
@@ -175,28 +284,71 @@ class _MobileMechanicViewState extends State<MobileMechanicView> {
 
               // Symptom Photo Upload
               CarfixziCard(
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.camera_alt_outlined, size: 24, color: AppColors.primaryContainer),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Symptom Photo', style: AppTypography.labelMedium.copyWith(fontWeight: FontWeight.w700)),
-                          Text(
-                            _hasAttachedPhoto ? 'Attached: symptom_photo_01.jpg' : 'Attach picture of dashboard warning or engine bay',
-                            style: AppTypography.bodySmall.copyWith(
-                              color: _hasAttachedPhoto ? AppColors.success : AppColors.outline,
-                            ),
+                    Row(
+                      children: [
+                        const Icon(Icons.camera_alt_outlined, size: 24, color: AppColors.primaryContainer),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Symptom Photo', style: AppTypography.labelMedium.copyWith(fontWeight: FontWeight.w700)),
+                              Text(
+                                _photoBytes == null
+                                    ? 'Attach picture of dashboard warning or engine bay'
+                                    : _isUploadingPhoto
+                                        ? 'Uploading $_photoName...'
+                                        : 'Attached: $_photoName',
+                                style: AppTypography.bodySmall.copyWith(
+                                  color: _photoUrl != null ? AppColors.success : AppColors.outline,
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (_photoBytes == null)
+                          TextButton(onPressed: _choosePhotoSource, child: const Text('Attach'))
+                        else ...[
+                          TextButton(
+                            onPressed: _isUploadingPhoto ? null : _choosePhotoSource,
+                            child: const Text('Change'),
+                          ),
+                          TextButton(
+                            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+                            onPressed: _removePhoto,
+                            child: const Text('Remove'),
                           ),
                         ],
+                      ],
+                    ),
+                    if (_photoBytes != null) ...[
+                      const SizedBox(height: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Stack(
+                          children: [
+                            Image.memory(
+                              _photoBytes!,
+                              height: 160,
+                              width: double.infinity,
+                              fit: BoxFit.cover,
+                            ),
+                            if (_isUploadingPhoto)
+                              const Positioned.fill(
+                                child: ColoredBox(
+                                  color: Colors.black26,
+                                  child: Center(child: CircularProgressIndicator(color: Colors.white)),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                    TextButton(
-                      onPressed: () => setState(() => _hasAttachedPhoto = !_hasAttachedPhoto),
-                      child: Text(_hasAttachedPhoto ? 'Remove' : 'Attach'),
-                    ),
+                    ],
                   ],
                 ),
               ),

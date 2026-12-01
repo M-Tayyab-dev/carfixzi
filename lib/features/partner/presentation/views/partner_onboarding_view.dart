@@ -1,5 +1,8 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:carfixzi/core/constants/firestore_paths.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:carfixzi/theme/app_colors.dart';
 import 'package:carfixzi/theme/app_typography.dart';
@@ -182,13 +185,70 @@ class _PartnerOnboardingViewState extends State<PartnerOnboardingView> {
         }
       }
 
-      setState(() => _isSubmitting = true);
+      _submitApplication(activeFields);
+    }
+  }
 
-      // Simulate submission of application with active schema version
-      Future.delayed(const Duration(milliseconds: 1200), () {
-        setState(() => _isSubmitting = false);
-        Get.offNamed(AppRoutes.partnerReviewStatus);
+  /// Persists the application (answers + uploaded document URLs) to Firestore
+  /// so regional admins can review the actual documents.
+  Future<void> _submitApplication(List<FormFieldConfig> activeFields) async {
+    setState(() => _isSubmitting = true);
+    try {
+      final answers = <String, dynamic>{};
+      final media = <String, dynamic>{};
+      for (final f in activeFields) {
+        if (f.type.isProtectedDocument || f.type == FormFieldType.businessPhoto) {
+          final url = _uploadedMedia[f.fieldId];
+          if (url != null) {
+            media[f.fieldId] = {
+              'label': f.label,
+              'type': f.type.name,
+              'url': url,
+              'order': f.order,
+            };
+          }
+        } else {
+          answers[f.fieldId] = {
+            'label': f.label,
+            'type': f.type.name,
+            'value': _controllers[f.fieldId]?.text.trim() ?? '',
+            'order': f.order,
+          };
+        }
+      }
+
+      String valueOf(String id) => (answers[id]?['value'] as String?) ?? '';
+      final user = FirebaseAuth.instance.currentUser;
+      final collection = FirebaseFirestore.instance.collection(FirestorePaths.partnerApplications);
+      final doc = user != null ? collection.doc(user.uid) : collection.doc();
+
+      await doc.set({
+        'applicationId': doc.id,
+        'ownerUid': user?.uid,
+        'ownerEmail': user?.email,
+        'businessName': valueOf('business_name'),
+        'businessAddress': valueOf('business_address'),
+        'contactPhone': valueOf('contact_phone'),
+        'schemaVersion': _formCtrl.currentVersion.value.versionId,
+        'answers': answers,
+        'media': media,
+        'status': 'Pending Review',
+        'submittedAt': FieldValue.serverTimestamp(),
       });
+
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      Get.offNamed(AppRoutes.partnerReviewStatus);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      Get.snackbar(
+        'Submission Failed',
+        'Could not submit your application: $e',
+        snackPosition: SnackPosition.BOTTOM,
+        backgroundColor: AppColors.errorContainer,
+        colorText: AppColors.error,
+      );
     }
   }
 

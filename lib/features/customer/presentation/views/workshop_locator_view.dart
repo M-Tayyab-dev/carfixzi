@@ -43,6 +43,7 @@ class _WorkshopLocatorViewState extends State<WorkshopLocatorView> {
       'distance': '1.2 km',
       'isOpen': true,
       'badge': 'Tier-1 Verified',
+      'tags': ['Certified Workshops', 'Brake & Suspension'],
     },
     {
       'id': 'ws_02',
@@ -54,6 +55,7 @@ class _WorkshopLocatorViewState extends State<WorkshopLocatorView> {
       'distance': '2.1 km',
       'isOpen': true,
       'badge': 'Mobile Wash Partner',
+      'tags': ['Mobile Wash'],
     },
     {
       'id': 'ws_03',
@@ -65,8 +67,40 @@ class _WorkshopLocatorViewState extends State<WorkshopLocatorView> {
       'distance': '3.4 km',
       'isOpen': false,
       'badge': 'Verified Partner',
+      'tags': ['Certified Workshops', 'Brake & Suspension'],
     },
   ];
+
+  /// Workshops matching the selected filter chip (drives both map pins and list).
+  List<Map<String, dynamic>> get _filteredWorkshops {
+    switch (_selectedFilter) {
+      case 'All Centers':
+        return _workshops;
+      case 'Open Now':
+        return _workshops.where((ws) => ws['isOpen'] == true).toList();
+      default:
+        return _workshops
+            .where((ws) => (ws['tags'] as List).contains(_selectedFilter))
+            .toList();
+    }
+  }
+
+  void _selectFilter(String filter) {
+    setState(() => _selectedFilter = filter);
+    final matches = _filteredWorkshops;
+    if (matches.isEmpty) return;
+    if (matches.length == 1) {
+      _mapController.move(matches.first['point'] as LatLng, 15.0);
+    } else {
+      _mapController.fitCamera(
+        CameraFit.coordinates(
+          coordinates: matches.map((ws) => ws['point'] as LatLng).toList(),
+          padding: const EdgeInsets.all(48),
+          maxZoom: 15.0,
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -121,7 +155,8 @@ class _WorkshopLocatorViewState extends State<WorkshopLocatorView> {
                     side: BorderSide(
                       color: isSelected ? Colors.transparent : const Color.fromRGBO(45, 49, 66, 0.12),
                     ),
-                    onSelected: (val) => setState(() => _selectedFilter = filter),
+                    showCheckmark: false,
+                    onSelected: (_) => _selectFilter(filter),
                   ),
                 );
               },
@@ -148,7 +183,7 @@ class _WorkshopLocatorViewState extends State<WorkshopLocatorView> {
 
                     // Verified Workshop Markers
                     MarkerLayer(
-                      markers: _workshops.map((ws) {
+                      markers: _filteredWorkshops.map((ws) {
                         return Marker(
                           point: ws['point'] as LatLng,
                           width: 44,
@@ -227,12 +262,23 @@ class _WorkshopLocatorViewState extends State<WorkshopLocatorView> {
           // Workshop List Cards
           Expanded(
             flex: 4,
-            child: ListView.separated(
+            child: _filteredWorkshops.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        'No verified centers match "$_selectedFilter" right now.',
+                        style: AppTypography.bodySmall.copyWith(color: AppColors.outline),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  )
+                : ListView.separated(
               padding: const EdgeInsets.all(16),
-              itemCount: _workshops.length,
+              itemCount: _filteredWorkshops.length,
               separatorBuilder: (_, _) => const SizedBox(height: 12),
               itemBuilder: (context, index) {
-                final ws = _workshops[index];
+                final ws = _filteredWorkshops[index];
                 return _WorkshopListTile(
                   workshop: ws,
                   onTap: () => _showWorkshopBottomSheet(context, ws),

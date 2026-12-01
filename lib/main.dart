@@ -6,13 +6,16 @@ import 'app/routes/app_pages.dart';
 import 'app/bindings/initial_binding.dart';
 import 'theme/app_theme.dart';
 import 'core/constants/app_constants.dart';
+import 'firebase_options.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // Initialize Firebase with safe fallback if not yet configured
   try {
-    await Firebase.initializeApp();
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
   } catch (e) {
     debugPrint('Firebase.initializeApp() warning (Demo/Local mode): $e');
   }

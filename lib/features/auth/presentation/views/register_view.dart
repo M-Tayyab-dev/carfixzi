@@ -96,14 +96,24 @@ class _RegisterViewState extends State<RegisterView> {
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-          child: Form(
+          padding: EdgeInsets.symmetric(
+            horizontal: MediaQuery.sizeOf(context).width < 360 ? 16 : 24,
+            vertical: 16,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Form(
             key: _formKey,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // Step Indicator Badge
-                Row(
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -119,7 +129,6 @@ class _RegisterViewState extends State<RegisterView> {
                         ),
                       ),
                     ),
-                    const Spacer(),
                     Text(
                       'Free Account',
                       style: AppTypography.labelSmall.copyWith(color: AppColors.outline),
@@ -165,6 +174,12 @@ class _RegisterViewState extends State<RegisterView> {
                   const SizedBox(height: 8),
                   DropdownButtonFormField<PartnerType>(
                     value: _partnerType,
+                    isExpanded: true,
+                    selectedItemBuilder: (context) => const [
+                      'Physical Automotive Workshop',
+                      'Mobile Detailing & Bike/Car Wash',
+                      'Full Workshop & Mobile Wash Fleet',
+                    ].map((t) => Text(t, overflow: TextOverflow.ellipsis, maxLines: 1)).toList(),
                     decoration: const InputDecoration(
                       contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                     ),
@@ -297,8 +312,9 @@ class _RegisterViewState extends State<RegisterView> {
                 const SizedBox(height: 24),
 
                 // Back to Login Link
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text('Already registered? ', style: AppTypography.bodyMedium),
                     GestureDetector(
@@ -314,6 +330,8 @@ class _RegisterViewState extends State<RegisterView> {
                   ],
                 ),
               ],
+            ),
+              ),
             ),
           ),
         ),
@@ -338,7 +356,7 @@ class _RoleTab extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
         decoration: BoxDecoration(
           color: isSelected ? AppColors.primary : Colors.transparent,
           borderRadius: BorderRadius.circular(6),
